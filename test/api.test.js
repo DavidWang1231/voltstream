@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import test from 'node:test';
+import { createApp } from '../src/app.js';
+import { EventHub } from '../src/event-hub.js';
+import { MotorFleetSimulator } from '../src/simulator.js';
+import { TelemetryStore } from '../src/store.js';
+
+async function fixture() {
+  const simulator = new MotorFleetSimulator({ count: 2, random: () => 0.5 });
+  const store = new TelemetryStore();
+  simulator.sampleAll().forEach((sample) => store.addSample(sample));
+  const server = createServer(createApp({ store, simulator, hub: new EventHub() }));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  return { base: `http://127.0.0.1:${address.port}`, close: () => new Promise((resolve) => server.close(resolve)) };
+}
+
+test('lists devices and returns bounded history', async (context) => {
+  const app = await fixture(); context.after(app.close);
+  const fleet = await fetch(`${app.base}/api/devices`).then((response) => response.json());
+  assert.equal(fleet.devices.length, 2);
+  const history = await fetch(`${app.base}/api/devices/motor-001/history?limit=1`).then((response) => response.json());
+  assert.equal(history.samples.length, 1);
+});
+
+test('validates and accepts fault injection requests', async (context) => {
+  const app = await fixture(); context.after(app.close);
+  const accepted = await fetch(`${app.base}/api/faults`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ deviceId: 'motor-001', type: 'bearing_wear' }),
+  });
+  assert.equal(accepted.status, 202);
+  const rejected = await fetch(`${app.base}/api/faults`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ deviceId: 'motor-001', type: 'unknown' }),
+  });
+  assert.equal(rejected.status, 400);
+});
+
+test('serves the dashboard and health endpoint', async (context) => {
+  const app = await fixture(); context.after(app.close);
+  const dashboard = await fetch(app.base).then((response) => response.text());
+  assert.match(dashboard, /VoltStream/);
+  const health = await fetch(`${app.base}/healthz`).then((response) => response.json());
+  assert.equal(health.status, 'ok');
+});

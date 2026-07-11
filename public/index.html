@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Real-time three-phase motor health monitoring">
+  <title>VoltStream | Motor Fleet Intelligence</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="VoltStream home">
+      <span class="brand-mark">V</span>
+      <span><strong>VoltStream</strong><small>Motor fleet intelligence</small></span>
+    </a>
+    <div class="connection"><span id="connection-dot" class="dot"></span><span id="connection-label">Connecting</span></div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div><p class="eyebrow">LIVE OPERATIONS</p><h1>Three-phase motor health,<br><em>at a glance.</em></h1></div>
+      <div class="hero-time"><span>Last update</span><strong id="last-update">—</strong></div>
+    </section>
+
+    <section class="metrics" aria-label="Fleet summary">
+      <article><span>Fleet online</span><strong id="metric-total">0</strong><small>simulated motors</small></article>
+      <article><span>Healthy</span><strong class="healthy" id="metric-healthy">0</strong><small>within thresholds</small></article>
+      <article><span>Warning</span><strong class="warning" id="metric-warning">0</strong><small>needs attention</small></article>
+      <article><span>Critical</span><strong class="critical" id="metric-critical">0</strong><small>immediate action</small></article>
+      <article><span>Fleet load</span><strong id="metric-load">0 kW</strong><small>estimated active power</small></article>
+    </section>
+
+    <section class="workspace">
+      <article class="panel fleet-panel">
+        <div class="panel-head">
+          <div><p class="eyebrow">DEVICE FLEET</p><h2>Motor status</h2></div>
+          <label class="search"><span>⌕</span><input id="search" type="search" placeholder="Find motor…" aria-label="Find motor"></label>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Device</th><th>Status</th><th>Current</th><th>Temp.</th><th>Vibration</th><th>Power</th></tr></thead>
+            <tbody id="device-rows"></tbody>
+          </table>
+        </div>
+      </article>
+
+      <aside class="panel detail-panel">
+        <div class="panel-head">
+          <div><p class="eyebrow">SELECTED DEVICE</p><h2 id="detail-title">motor-001</h2></div>
+          <span id="detail-status" class="status healthy">Healthy</span>
+        </div>
+        <canvas id="trend-chart" width="720" height="260" aria-label="Current and temperature history"></canvas>
+        <div class="phase-grid" id="phase-grid"></div>
+        <div class="fault-control">
+          <div><p class="eyebrow">FAULT LAB</p><h3>Inject a controlled fault</h3></div>
+          <div class="fault-form">
+            <select id="fault-type" aria-label="Fault type">
+              <option value="overcurrent">Overcurrent</option>
+              <option value="phase_loss">Phase loss</option>
+              <option value="imbalance">Current imbalance</option>
+              <option value="bearing_wear">Bearing wear</option>
+              <option value="sensor_drift">Voltage sensor drift</option>
+            </select>
+            <button id="inject-fault">Inject for 30s</button>
+          </div>
+          <p id="fault-feedback" class="feedback" aria-live="polite"></p>
+        </div>
+      </aside>
+    </section>
+
+    <section class="panel alerts-panel">
+      <div class="panel-head"><div><p class="eyebrow">EVENT LOG</p><h2>Recent alerts</h2></div><span class="muted">New fault transitions only</span></div>
+      <div id="alerts" class="alerts"><p class="empty">No alerts. Fleet is operating normally.</p></div>
+    </section>
+  </main>
+  <footer>VoltStream MVP · 600 V three-phase motor simulation · Values are synthetic</footer>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

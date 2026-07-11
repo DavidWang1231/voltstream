@@ -1,5 +1,5 @@
 const state = { devices: new Map(), selected: 'motor-001', history: [], alerts: [], search: '' };
-const elements = Object.fromEntries(['connection-dot','connection-label','last-update','metric-total','metric-healthy','metric-warning','metric-critical','metric-load','device-rows','detail-title','detail-status','phase-grid','trend-chart','search','fault-type','inject-fault','fault-feedback','alerts'].map((id) => [id, document.getElementById(id)]));
+const elements = Object.fromEntries(['connection-dot','connection-label','last-update','metric-total','metric-healthy','metric-warning','metric-critical','metric-load','device-rows','detail-title','detail-status','phase-grid','trend-chart','search','fault-type','inject-fault','stop-fault','fault-feedback','alerts'].map((id) => [id, document.getElementById(id)]));
 
 async function bootstrap() {
   const [fleet, alerts] = await Promise.all([getJson('/api/devices'), getJson('/api/alerts')]);
@@ -66,6 +66,7 @@ function renderDetail(device) {
   elements['detail-title'].textContent = device.deviceId;
   elements['detail-status'].textContent = device.status;
   elements['detail-status'].className = `status ${device.status}`;
+  elements['stop-fault'].disabled = !device.injectedFault;
   elements['phase-grid'].innerHTML = ['a','b','c'].map((phase) => `<div><span>Phase ${phase.toUpperCase()}</span><strong>${device.current[phase].toFixed(1)} A</strong><small>${device.voltage[phase].toFixed(1)} V</small></div>`).join('');
 }
 
@@ -116,6 +117,16 @@ async function injectFault() {
   finally { elements['inject-fault'].disabled = false; }
 }
 
+async function stopFault() {
+  elements['stop-fault'].disabled = true;
+  try {
+    const result = await getJson(`/api/faults/${encodeURIComponent(state.selected)}`, { method: 'DELETE' });
+    elements['fault-feedback'].textContent = result.cleared
+      ? `Fault stopped on ${state.selected}; recovery will appear within one second.`
+      : `${state.selected} has no active injected fault.`;
+  } catch (error) { elements['fault-feedback'].textContent = error.message; }
+}
+
 async function getJson(url, options) {
   const response = await fetch(url, options);
   const body = await response.json();
@@ -127,5 +138,6 @@ function severity(status) { return { healthy: 0, warning: 1, critical: 2 }[statu
 elements['device-rows'].addEventListener('click', (event) => { const row = event.target.closest('tr[data-id]'); if (row) selectDevice(row.dataset.id); });
 elements.search.addEventListener('input', (event) => { state.search = event.target.value.trim().toLowerCase(); renderRows([...state.devices.values()]); });
 elements['inject-fault'].addEventListener('click', injectFault);
+elements['stop-fault'].addEventListener('click', stopFault);
 window.addEventListener('resize', drawChart);
 bootstrap().catch((error) => { setConnection(false); elements['connection-label'].textContent = error.message; });

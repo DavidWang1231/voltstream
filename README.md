@@ -75,6 +75,7 @@ The model is educational and synthetic; it is not suitable for protecting real m
 | `GET` | `/api/alerts?limit=25` | Recent alert transitions |
 | `GET` | `/api/events` | Live SSE telemetry stream |
 | `POST` | `/api/faults` | Inject a supported controlled fault |
+| `DELETE` | `/api/faults/:id` | Stop an injected fault immediately |
 
 Example:
 

@@ -44,3 +44,13 @@ test('every supported fault produces a matching engineering alert', () => {
     assert.ok(reading.alerts.some((item) => item.code === alertCode), `${fault} should trigger ${alertCode}`);
   }
 });
+
+test('manually clears an injected fault before its expiry', () => {
+  const simulator = new MotorFleetSimulator({ count: 1, random: () => 0.5 });
+  simulator.injectFault('motor-001', 'overcurrent', 300);
+  assert.equal(simulator.clearFault('motor-001'), true);
+  const recovered = simulator.sampleAll()[0];
+  assert.equal(recovered.injectedFault, null);
+  assert.equal(recovered.alerts.length, 0);
+  assert.equal(simulator.clearFault('motor-001'), false);
+});

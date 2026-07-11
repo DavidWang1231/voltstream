@@ -23,6 +23,14 @@ export class MotorFleetSimulator {
     return motor.fault;
   }
 
+  clearFault(deviceId) {
+    const motor = this.motors.find((item) => item.id === deviceId);
+    if (!motor) throw new Error(`Unknown device: ${deviceId}`);
+    const cleared = motor.fault !== null;
+    motor.fault = null;
+    return cleared;
+  }
+
   sampleAll() {
     return this.motors.map((motor) => this.sample(motor));
   }

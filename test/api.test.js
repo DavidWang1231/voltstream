@@ -37,6 +37,17 @@ test('validates and accepts fault injection requests', async (context) => {
   assert.equal(rejected.status, 400);
 });
 
+test('manually stops an active fault', async (context) => {
+  const app = await fixture(); context.after(app.close);
+  await fetch(`${app.base}/api/faults`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ deviceId: 'motor-001', type: 'phase_loss', durationSeconds: 300 }),
+  });
+  const stopped = await fetch(`${app.base}/api/faults/motor-001`, { method: 'DELETE' });
+  assert.equal(stopped.status, 200);
+  assert.equal((await stopped.json()).cleared, true);
+});
+
 test('serves the dashboard and health endpoint', async (context) => {
   const app = await fixture(); context.after(app.close);
   const dashboard = await fetch(app.base).then((response) => response.text());

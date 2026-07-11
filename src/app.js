@@ -47,6 +47,17 @@ export function createApp({ store, simulator, hub }) {
           return json(response, 404, { error: error.message });
         }
       }
+      const clearFaultMatch = url.pathname.match(/^\/api\/faults\/([^/]+)$/);
+      if (request.method === 'DELETE' && clearFaultMatch) {
+        const deviceId = decodeURIComponent(clearFaultMatch[1]);
+        try {
+          const cleared = simulator.clearFault(deviceId);
+          hub.publish('fault-cleared', { deviceId, cleared, timestamp: new Date().toISOString() });
+          return json(response, 200, { cleared, deviceId });
+        } catch (error) {
+          return json(response, 404, { error: error.message });
+        }
+      }
       if (request.method === 'GET') return serveStatic(url.pathname, response);
       return json(response, 404, { error: 'Not found' });
     } catch (error) {

@@ -1,17 +1,22 @@
 {
   "name": "voltstream",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Real-time three-phase motor telemetry and fault detection platform",
   "type": "module",
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
+    "device": "node scripts/mqtt-device.js",
     "test": "node --test",
-    "check": "node --check src/server.js"
+    "check": "node --check src/server.js && node --check src/mqtt-transport.js && node --check scripts/mqtt-device.js && node --check public/app.js"
   },
   "engines": {
     "node": ">=22"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "aedes": "^1.1.1",
+    "mqtt": "^5.15.2"
+  }
 }

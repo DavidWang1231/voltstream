@@ -2,20 +2,21 @@
 
 VoltStream is a real-time monitoring and fault-injection lab for a fleet of 600 V three-phase induction motors. It generates physically plausible electrical and mechanical telemetry, detects operating faults, and streams fleet health to an interactive browser dashboard.
 
-The MVP is intentionally dependency-free: one Node.js process provides the simulator, detection engine, in-memory time-series store, REST API, Server-Sent Events stream, and web application.
+The development setup runs as one command while preserving a production-style boundary between devices and the backend: simulated edge devices publish QoS 1 MQTT telemetry, an independent subscriber validates and processes it, SQLite persists downsampled history, and Server-Sent Events update the operations dashboard.
 
 ## Demo capabilities
 
 - Simulates 50 independently loaded motors at 1 Hz.
 - Generates phase voltage/current, active power, power factor, winding temperature, and vibration.
-- Injects overcurrent, phase loss, current imbalance, bearing wear, and voltage-sensor drift.
+- Injects overcurrent, phase loss, current imbalance, bearing wear, voltage-sensor drift, and device disconnects.
 - Detects critical and warning states with explainable engineering thresholds.
 - Streams live fleet state to the browser using Server-Sent Events (SSE).
 - Retains a bounded history per device and records alert transitions without flooding the log.
 - Persists downsampled telemetry and alerts in SQLite using WAL mode and a 24-hour retention policy.
 - Detects missing telemetry as an offline device condition.
 - Reports live throughput and p50/p95/p99 processing latency.
-- Runs without accounts, API keys, paid services, or third-party packages.
+- Uses a real MQTT 3.1.1 publish/subscribe path with QoS 1 and automatic client reconnection.
+- Starts a localhost-only Aedes broker by default or connects to an external broker through `MQTT_URL`.
 
 ## Quick start
 
@@ -24,37 +25,40 @@ Requirements: Node.js 22 or newer.
 ```bash
 git clone <repository-url>
 cd voltstream
+npm ci
 npm start
 ```
 
 Open [http://localhost:3000](http://localhost:3000), select a motor, then use **Fault Lab** to inject a controlled 30-second failure.
 
-No `npm install` is required because the MVP uses only Node.js built-in modules.
+The dashboard shows two independent green connection indicators: the browser SSE stream and the MQTT device pipeline.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    A["Three-phase motor simulator"] -->|"50 samples/s"| B["Telemetry store"]
-    A --> C["Rule-based fault detector"]
-    C --> B
-    B --> D["REST API"]
-    B --> E["SSE event hub"]
-    D --> F["Operations dashboard"]
-    E --> F
-    F -->|"Fault injection"| A
+    A["Motor simulator or ESP32"] -->|"QoS 1 publish"| B["MQTT broker"]
+    B -->|"wildcard subscription"| C["Telemetry validator"]
+    C --> D["Rule-based fault detector"]
+    D --> E["Hot memory + SQLite WAL"]
+    E --> F["REST API"]
+    E --> G["SSE event hub"]
+    F --> H["Operations dashboard"]
+    G --> H
+    H -->|"Controlled fault"| A
 ```
 
 The code is split by responsibility so each MVP component can later be replaced independently:
 
 | Component | Responsibility | Planned production evolution |
 | --- | --- | --- |
-| `simulator.js` | Motor model and controlled faults | ESP32/STM32 edge agent over MQTT |
+| `simulator.js` | Motor model and controlled faults | ESP32/STM32 sensor firmware |
+| `mqtt-transport.js` | Embedded broker, QoS 1 publisher, subscriber, validation | Authenticated TLS broker and per-device ACLs |
 | `detector.js` | Explainable threshold detection | Statistical and ML anomaly ensemble |
 | `store.js` | Bounded hot history and offline detection | Distributed cache if scale requires it |
 | `persistent-store.js` | SQLite WAL time-series persistence | TimescaleDB with retention policies |
 | `metrics.js` | Throughput and latency instrumentation | Prometheus/OpenTelemetry export |
-| `event-hub.js` | Live SSE fan-out | MQTT/Kafka plus scalable gateway |
+| `event-hub.js` | Live browser SSE fan-out | Scalable browser gateway |
 | `app.js` | REST/SSE/static HTTP interface | Authenticated service layer |
 | `public/` | Responsive operations UI | Component-based production frontend |
 
@@ -105,6 +109,13 @@ PORT=8080 DEVICE_COUNT=100 SAMPLE_INTERVAL_MS=500 npm start
 | `DB_PATH` | `data/voltstream.db` | writable SQLite path |
 | `PERSIST_INTERVAL_MS` | `5000` | minimum 1000 ms in the server |
 | `RETENTION_HOURS` | `24` | minimum 1 hour |
+| `TRANSPORT_MODE` | `mqtt` | `mqtt` or debug-only `direct` |
+| `MQTT_HOST` | `127.0.0.1` | embedded broker bind address |
+| `MQTT_PORT` | `1883` | embedded broker TCP port |
+| `MQTT_URL` | unset | external broker URL; disables embedded broker |
+| `MQTT_TOPIC_PREFIX` | `voltstream/v1` | versioned topic root |
+
+See [MQTT integration and telemetry schema](docs/mqtt.md) for the topic contract, external-device command, payload validation, and hardware path.
 
 ## Quality checks
 
@@ -113,16 +124,17 @@ npm run check
 npm test
 ```
 
-The tests cover fault classification, fault expiry and recovery, bounded history, alert de-duplication, REST validation, and static dashboard delivery. GitHub Actions runs the same checks for every push and pull request.
+The tests cover fault classification, fault expiry and recovery, bounded history, alert de-duplication, persistence across restarts, REST validation, static dashboard delivery, schema rejection, and a real local QoS 1 MQTT publish/subscribe path. GitHub Actions runs the same checks for every push and pull request.
 
 ## Roadmap
 
 - [x] Real-time simulator, dashboard, explainable detector, and fault lab
 - [x] Persist downsampled time series and alerts in SQLite WAL mode
 - [x] Detect device disconnects and expose pipeline performance metrics
+- [x] Add MQTT ingestion with device identity, QoS 1, validation, and automatic reconnection
+- [x] Measure p50/p95/p99 end-to-end MQTT latency
 - [ ] Add alert acknowledgements and migrate the storage adapter to TimescaleDB
-- [ ] Add MQTT ingestion with device identity and offline detection
-- [ ] Benchmark throughput and p95/p99 end-to-end latency
+- [ ] Run a reproducible high-load MQTT benchmark and publish results
 - [ ] Train anomaly models against normal-only windows and compare against rules
 - [ ] Connect an ESP32 plus current/temperature sensors
 - [ ] Deploy a public read-only demo and publish a short engineering report

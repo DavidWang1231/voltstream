@@ -6,7 +6,7 @@ import { FAULT_TYPES } from './simulator.js';
 const publicDir = fileURLToPath(new URL('../public/', import.meta.url));
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
 
-export function createApp({ store, simulator, hub, metrics = null }) {
+export function createApp({ store, simulator, hub, metrics = null, getSystemStats = () => ({}) }) {
   return async function app(request, response) {
     try {
       const url = new URL(request.url, 'http://localhost');
@@ -21,7 +21,7 @@ export function createApp({ store, simulator, hub, metrics = null }) {
       }
       if (request.method === 'GET' && url.pathname === '/api/metrics') {
         const database = typeof store.stats === 'function' ? store.stats() : {};
-        return json(response, 200, metrics?.snapshot({ streamClients: hub.size, ...database }) ?? database);
+        return json(response, 200, metrics?.snapshot({ streamClients: hub.size, ...database, ...getSystemStats() }) ?? database);
       }
       const historyMatch = url.pathname.match(/^\/api\/devices\/([^/]+)\/history$/);
       if (request.method === 'GET' && historyMatch) {

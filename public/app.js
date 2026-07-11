@@ -1,5 +1,5 @@
 const state = { devices: new Map(), selected: 'motor-001', history: [], alerts: [], metrics: null, search: '' };
-const elements = Object.fromEntries(['connection-dot','connection-label','last-update','metric-total','metric-healthy','metric-warning','metric-critical','metric-offline','metric-load','metric-latency','metric-throughput','device-rows','detail-title','detail-status','phase-grid','trend-chart','search','fault-type','inject-fault','stop-fault','fault-feedback','alerts'].map((id) => [id, document.getElementById(id)]));
+const elements = Object.fromEntries(['connection-dot','connection-label','mqtt-dot','mqtt-label','last-update','metric-total','metric-healthy','metric-warning','metric-critical','metric-offline','metric-load','metric-latency','metric-throughput','device-rows','detail-title','detail-status','phase-grid','trend-chart','search','fault-type','inject-fault','stop-fault','fault-feedback','alerts'].map((id) => [id, document.getElementById(id)]));
 
 async function bootstrap() {
   const [fleet, alerts, metrics] = await Promise.all([getJson('/api/devices'), getJson('/api/alerts'), getJson('/api/metrics')]);
@@ -49,6 +49,13 @@ function render() {
   if (state.metrics) {
     elements['metric-latency'].textContent = `${state.metrics.batchLatencyMs?.p95 ?? 0} ms`;
     elements['metric-throughput'].textContent = `${state.metrics.sampleRate ?? 0} samples/s · ${state.metrics.telemetryRows ?? 0} stored`;
+    const subscriber = state.metrics.mqtt?.subscriber;
+    const publisher = state.metrics.mqtt?.publisher;
+    const mqttConnected = state.metrics.transportMode === 'mqtt' && subscriber?.connected && publisher?.connected;
+    elements['mqtt-dot'].className = `dot ${mqttConnected ? 'live' : 'offline'}`;
+    elements['mqtt-label'].textContent = mqttConnected
+      ? `MQTT connected · ${subscriber.received} received`
+      : state.metrics.transportMode === 'direct' ? 'Direct transport' : 'MQTT reconnecting';
   }
   if (devices[0]) elements['last-update'].textContent = new Date(devices[0].timestamp).toLocaleTimeString();
   renderRows(devices);
@@ -109,7 +116,7 @@ function renderAlerts() {
 
 function setConnection(connected) {
   elements['connection-dot'].className = `dot ${connected ? 'live' : 'offline'}`;
-  elements['connection-label'].textContent = connected ? 'Live stream' : 'Reconnecting';
+  elements['connection-label'].textContent = connected ? 'Dashboard live' : 'Dashboard reconnecting';
 }
 
 async function injectFault() {

@@ -1,0 +1,160 @@
+import { createServer } from 'node:net';
+import { Aedes } from 'aedes';
+import { connectAsync } from 'mqtt';
+import { detectFaults } from './detector.js';
+
+export const DEFAULT_TOPIC_PREFIX = 'voltstream/v1';
+
+export class EmbeddedMqttBroker {
+  constructor({ host = '127.0.0.1', port = 1883 } = {}) {
+    this.host = host;
+    this.port = port;
+    this.broker = null;
+    this.server = null;
+    this.messagesReceived = 0;
+  }
+
+  async start() {
+    this.broker = await Aedes.createBroker();
+    this.server = createServer(this.broker.handle);
+    this.broker.on('publish', (packet, client) => {
+      if (client && packet.topic.includes('/telemetry')) this.messagesReceived += 1;
+    });
+    await new Promise((resolve, reject) => {
+      this.server.once('error', reject);
+      this.server.listen(this.port, this.host, () => {
+        this.server.off('error', reject);
+        resolve();
+      });
+    });
+    const address = this.server.address();
+    this.port = typeof address === 'object' && address ? address.port : this.port;
+    return this;
+  }
+
+  get url() {
+    return `mqtt://${this.host}:${this.port}`;
+  }
+
+  stats() {
+    return {
+      embedded: true,
+      connectedClients: this.broker?.connectedClients ?? 0,
+      messagesReceived: this.messagesReceived,
+      host: this.host,
+      port: this.port,
+    };
+  }
+
+  async stop() {
+    if (this.server?.listening) {
+      await new Promise((resolve) => this.server.close(resolve));
+    }
+    if (this.broker && !this.broker.closed) await this.broker.close();
+  }
+}
+
+export class MqttTelemetrySubscriber {
+  constructor({ url, topicPrefix = DEFAULT_TOPIC_PREFIX, onSample, clientId = 'voltstream-backend' }) {
+    this.url = url;
+    this.topicPrefix = topicPrefix;
+    this.onSample = onSample;
+    this.clientId = clientId;
+    this.client = null;
+    this.received = 0;
+    this.rejected = 0;
+    this.lastMessageAt = null;
+  }
+
+  async start() {
+    this.client = await connectAsync(this.url, {
+      clientId: this.clientId, clean: true, reconnectPeriod: 1000, protocolVersion: 4,
+    });
+    await this.client.subscribeAsync(`${this.topicPrefix}/devices/+/telemetry`, { qos: 1 });
+    this.client.on('message', (topic, payload) => this.handleMessage(topic, payload));
+    return this;
+  }
+
+  handleMessage(topic, payload) {
+    try {
+      const raw = JSON.parse(payload.toString('utf8'));
+      const topicDeviceId = topic.split('/').at(-2);
+      const sample = normalizeTelemetry(raw);
+      if (sample.deviceId !== topicDeviceId) throw new Error('Topic device ID does not match payload');
+      sample.alerts = detectFaults(sample);
+      this.received += 1;
+      this.lastMessageAt = new Date().toISOString();
+      this.onSample(sample, Date.now() - Date.parse(sample.timestamp));
+    } catch {
+      this.rejected += 1;
+    }
+  }
+
+  stats() {
+    return {
+      connected: Boolean(this.client?.connected), received: this.received,
+      rejected: this.rejected, lastMessageAt: this.lastMessageAt,
+      subscription: `${this.topicPrefix}/devices/+/telemetry`,
+    };
+  }
+
+  async stop() {
+    if (this.client) await this.client.endAsync(true);
+  }
+}
+
+export class MqttFleetPublisher {
+  constructor({ url, topicPrefix = DEFAULT_TOPIC_PREFIX, clientId = 'voltstream-simulator' }) {
+    this.url = url;
+    this.topicPrefix = topicPrefix;
+    this.clientId = clientId;
+    this.client = null;
+    this.published = 0;
+  }
+
+  async start() {
+    this.client = await connectAsync(this.url, {
+      clientId: this.clientId, clean: true, reconnectPeriod: 1000, protocolVersion: 4,
+    });
+    return this;
+  }
+
+  async publishBatch(samples) {
+    await Promise.all(samples.map(async (sample) => {
+      const topic = `${this.topicPrefix}/devices/${sample.deviceId}/telemetry`;
+      const payload = JSON.stringify({ ...sample, schemaVersion: 1, alerts: undefined });
+      await this.client.publishAsync(topic, payload, { qos: 1, retain: false });
+      this.published += 1;
+    }));
+  }
+
+  stats() {
+    return { connected: Boolean(this.client?.connected), published: this.published };
+  }
+
+  async stop() {
+    if (this.client) await this.client.endAsync(true);
+  }
+}
+
+export function normalizeTelemetry(raw) {
+  const requiredNumbers = [
+    raw.ratedCurrent, raw.powerFactor, raw.temperature, raw.vibration, raw.activePowerKw,
+    raw.voltage?.a, raw.voltage?.b, raw.voltage?.c,
+    raw.current?.a, raw.current?.b, raw.current?.c,
+  ];
+  if (raw.schemaVersion !== 1) throw new Error('Unsupported telemetry schema version');
+  if (typeof raw.deviceId !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(raw.deviceId)) {
+    throw new Error('Invalid device ID');
+  }
+  if (!Number.isFinite(Date.parse(raw.timestamp))) throw new Error('Invalid timestamp');
+  if (!requiredNumbers.every(Number.isFinite)) throw new Error('Telemetry contains non-finite numbers');
+  return {
+    deviceId: raw.deviceId, timestamp: raw.timestamp, ratedCurrent: raw.ratedCurrent,
+    voltage: { a: raw.voltage.a, b: raw.voltage.b, c: raw.voltage.c },
+    current: { a: raw.current.a, b: raw.current.b, c: raw.current.c },
+    powerFactor: raw.powerFactor, temperature: raw.temperature,
+    vibration: raw.vibration, activePowerKw: raw.activePowerKw,
+    injectedFault: raw.injectedFault ?? null, alerts: [],
+  };
+}

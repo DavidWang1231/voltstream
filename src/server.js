@@ -1,54 +1,139 @@
 import { createServer } from 'node:http';
+import { setImmediate as waitForImmediate } from 'node:timers/promises';
 import { createApp } from './app.js';
 import { EventHub } from './event-hub.js';
 import { MetricsCollector } from './metrics.js';
+import {
+  DEFAULT_TOPIC_PREFIX, EmbeddedMqttBroker, MqttFleetPublisher, MqttTelemetrySubscriber,
+} from './mqtt-transport.js';
 import { PersistentTelemetryStore } from './persistent-store.js';
 import { MotorFleetSimulator } from './simulator.js';
-import { performance } from 'node:perf_hooks';
 
-const port = Number(process.env.PORT) || 3000;
-const deviceCount = Math.max(1, Math.min(Number(process.env.DEVICE_COUNT) || 50, 1000));
-const intervalMs = Math.max(250, Number(process.env.SAMPLE_INTERVAL_MS) || 1000);
-const dbPath = process.env.DB_PATH || 'data/voltstream.db';
-const persistIntervalMs = Math.max(1000, Number(process.env.PERSIST_INTERVAL_MS) || 5000);
-const retentionHours = Math.max(1, Number(process.env.RETENTION_HOURS) || 24);
-const store = new PersistentTelemetryStore({ dbPath, persistIntervalMs, retentionHours });
-const simulator = new MotorFleetSimulator({ count: deviceCount });
-const hub = new EventHub();
-const metrics = new MetricsCollector();
+const config = {
+  port: Number(process.env.PORT) || 3000,
+  deviceCount: Math.max(1, Math.min(Number(process.env.DEVICE_COUNT) || 50, 1000)),
+  intervalMs: Math.max(250, Number(process.env.SAMPLE_INTERVAL_MS) || 1000),
+  dbPath: process.env.DB_PATH || 'data/voltstream.db',
+  persistIntervalMs: Math.max(1000, Number(process.env.PERSIST_INTERVAL_MS) || 5000),
+  retentionHours: Math.max(1, Number(process.env.RETENTION_HOURS) || 24),
+  transportMode: process.env.TRANSPORT_MODE === 'direct' ? 'direct' : 'mqtt',
+  mqttHost: process.env.MQTT_HOST || '127.0.0.1',
+  mqttPort: Number(process.env.MQTT_PORT) || 1883,
+  mqttUrl: process.env.MQTT_URL || null,
+  topicPrefix: process.env.MQTT_TOPIC_PREFIX || DEFAULT_TOPIC_PREFIX,
+};
 
-function tick() {
-  const startedAt = performance.now();
-  const samples = simulator.sampleAll();
-  samples.forEach((sample) => store.addSample(sample));
-  store.sweepOffline();
-  metrics.recordBatch(samples.length, performance.now() - startedAt);
-  const database = store.stats();
-  hub.publish('telemetry', {
-    timestamp: new Date().toISOString(), devices: store.listDevices(),
-    metrics: metrics.snapshot({ streamClients: hub.size, ...database }),
+async function main() {
+  const store = new PersistentTelemetryStore({
+    dbPath: config.dbPath, persistIntervalMs: config.persistIntervalMs,
+    retentionHours: config.retentionHours,
   });
-}
+  const simulator = new MotorFleetSimulator({ count: config.deviceCount });
+  const hub = new EventHub();
+  const metrics = new MetricsCollector();
+  let broker = null;
+  let subscriber = null;
+  let publisher = null;
+  let mqttUrl = null;
 
-tick();
-const timer = setInterval(tick, intervalMs);
-timer.unref();
+  if (config.transportMode === 'mqtt') {
+    const useEmbeddedBroker = !config.mqttUrl;
+    if (useEmbeddedBroker) {
+      broker = await new EmbeddedMqttBroker({ host: config.mqttHost, port: config.mqttPort }).start();
+      mqttUrl = broker.url;
+    } else {
+      mqttUrl = config.mqttUrl;
+    }
+    subscriber = await new MqttTelemetrySubscriber({
+      url: mqttUrl, topicPrefix: config.topicPrefix,
+      onSample: (sample, endToEndLatencyMs) => {
+        store.addSample(sample);
+        metrics.recordBatch(1, Math.max(0, endToEndLatencyMs));
+      },
+    }).start();
+    publisher = await new MqttFleetPublisher({ url: mqttUrl, topicPrefix: config.topicPrefix }).start();
+  }
 
-const server = createServer(createApp({ store, simulator, hub, metrics }));
-server.listen(port, () => {
-  console.log(`VoltStream running at http://localhost:${port}`);
-  console.log(`Simulating ${deviceCount} motors every ${intervalMs} ms`);
-  console.log(`Persisting snapshots to ${dbPath} every ${persistIntervalMs} ms`);
-});
+  const getSystemStats = () => ({
+    transportMode: config.transportMode,
+    mqtt: config.transportMode === 'mqtt' ? {
+      url: safeBrokerUrl(mqttUrl), topicPrefix: config.topicPrefix,
+      broker: broker?.stats() ?? { embedded: false },
+      subscriber: subscriber?.stats(), publisher: publisher?.stats(),
+    } : null,
+  });
 
-function shutdown(signal) {
-  console.log(`\n${signal} received; shutting down.`);
-  clearInterval(timer);
-  server.close(() => {
+  let tickRunning = false;
+  async function tick() {
+    if (tickRunning) return;
+    tickRunning = true;
+    try {
+      const samples = simulator.sampleAll();
+      if (config.transportMode === 'mqtt') {
+        await publisher.publishBatch(samples);
+        await waitForImmediate();
+      } else {
+        const startedAt = performance.now();
+        samples.forEach((sample) => store.addSample(sample));
+        metrics.recordBatch(samples.length, performance.now() - startedAt);
+      }
+      store.sweepOffline();
+      const database = store.stats();
+      hub.publish('telemetry', {
+        timestamp: new Date().toISOString(), devices: store.listDevices(),
+        metrics: metrics.snapshot({ streamClients: hub.size, ...database, ...getSystemStats() }),
+      });
+    } catch (error) {
+      console.error(`Telemetry tick failed: ${error.message}`);
+    } finally {
+      tickRunning = false;
+    }
+  }
+
+  await tick();
+  const timer = setInterval(() => void tick(), config.intervalMs);
+  timer.unref();
+
+  const server = createServer(createApp({ store, simulator, hub, metrics, getSystemStats }));
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(config.port, () => {
+      server.off('error', reject);
+      resolve();
+    });
+  });
+
+  console.log(`VoltStream running at http://localhost:${config.port}`);
+  console.log(`Simulating ${config.deviceCount} motors every ${config.intervalMs} ms`);
+  console.log(`Transport: ${config.transportMode}${mqttUrl ? ` (${safeBrokerUrl(mqttUrl)})` : ''}`);
+  console.log(`Persisting snapshots to ${config.dbPath} every ${config.persistIntervalMs} ms`);
+
+  let shuttingDown = false;
+  async function shutdown(signal) {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`\n${signal} received; shutting down.`);
+    clearInterval(timer);
+    await new Promise((resolve) => server.close(resolve));
+    await publisher?.stop();
+    await subscriber?.stop();
+    await broker?.stop();
     store.close();
-    process.exit(0);
-  });
-  setTimeout(() => process.exit(1), 5000).unref();
+  }
+
+  process.on('SIGINT', () => void shutdown('SIGINT').then(() => process.exit(0)));
+  process.on('SIGTERM', () => void shutdown('SIGTERM').then(() => process.exit(0)));
 }
-process.on('SIGINT', () => shutdown('SIGINT'));
-process.on('SIGTERM', () => shutdown('SIGTERM'));
+
+function safeBrokerUrl(value) {
+  if (!value) return null;
+  const url = new URL(value);
+  url.username = '';
+  url.password = '';
+  return url.toString().replace(/\/$/, '');
+}
+
+main().catch((error) => {
+  console.error(`VoltStream failed to start: ${error.stack ?? error.message}`);
+  process.exit(1);
+});

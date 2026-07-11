@@ -27,7 +27,9 @@
       <article><span>Healthy</span><strong class="healthy" id="metric-healthy">0</strong><small>within thresholds</small></article>
       <article><span>Warning</span><strong class="warning" id="metric-warning">0</strong><small>needs attention</small></article>
       <article><span>Critical</span><strong class="critical" id="metric-critical">0</strong><small>immediate action</small></article>
+      <article><span>Offline</span><strong class="offline" id="metric-offline">0</strong><small>telemetry missing</small></article>
       <article><span>Fleet load</span><strong id="metric-load">0 kW</strong><small>estimated active power</small></article>
+      <article><span>Pipeline p95</span><strong id="metric-latency">0 ms</strong><small id="metric-throughput">starting up</small></article>
     </section>
 
     <section class="workspace">
@@ -60,6 +62,7 @@
               <option value="imbalance">Current imbalance</option>
               <option value="bearing_wear">Bearing wear</option>
               <option value="sensor_drift">Voltage sensor drift</option>
+              <option value="disconnect">Device disconnect</option>
             </select>
             <button id="inject-fault">Inject for 30s</button>
             <button id="stop-fault" class="stop" disabled>Stop fault</button>

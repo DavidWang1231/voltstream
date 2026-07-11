@@ -6,7 +6,7 @@ import { FAULT_TYPES } from './simulator.js';
 const publicDir = fileURLToPath(new URL('../public/', import.meta.url));
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
 
-export function createApp({ store, simulator, hub }) {
+export function createApp({ store, simulator, hub, metrics = null }) {
   return async function app(request, response) {
     try {
       const url = new URL(request.url, 'http://localhost');
@@ -18,6 +18,10 @@ export function createApp({ store, simulator, hub }) {
       }
       if (request.method === 'GET' && url.pathname === '/api/alerts') {
         return json(response, 200, { alerts: store.getAlerts(numberParam(url, 'limit', 25, 100)) });
+      }
+      if (request.method === 'GET' && url.pathname === '/api/metrics') {
+        const database = typeof store.stats === 'function' ? store.stats() : {};
+        return json(response, 200, metrics?.snapshot({ streamClients: hub.size, ...database }) ?? database);
       }
       const historyMatch = url.pathname.match(/^\/api\/devices\/([^/]+)\/history$/);
       if (request.method === 'GET' && historyMatch) {
@@ -41,6 +45,7 @@ export function createApp({ store, simulator, hub }) {
         }
         try {
           const fault = simulator.injectFault(body.deviceId, body.type, Number(body.durationSeconds) || 30);
+          store.setInjectedFault(body.deviceId, body.type);
           hub.publish('fault-injected', { deviceId: body.deviceId, type: body.type, expiresAt: new Date(fault.expiresAt).toISOString() });
           return json(response, 202, { accepted: true, deviceId: body.deviceId, type: body.type });
         } catch (error) {
@@ -52,6 +57,7 @@ export function createApp({ store, simulator, hub }) {
         const deviceId = decodeURIComponent(clearFaultMatch[1]);
         try {
           const cleared = simulator.clearFault(deviceId);
+          store.clearInjectedFault(deviceId);
           hub.publish('fault-cleared', { deviceId, cleared, timestamp: new Date().toISOString() });
           return json(response, 200, { cleared, deviceId });
         } catch (error) {

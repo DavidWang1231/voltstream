@@ -1,10 +1,11 @@
-const state = { devices: new Map(), selected: 'motor-001', history: [], alerts: [], search: '' };
-const elements = Object.fromEntries(['connection-dot','connection-label','last-update','metric-total','metric-healthy','metric-warning','metric-critical','metric-load','device-rows','detail-title','detail-status','phase-grid','trend-chart','search','fault-type','inject-fault','stop-fault','fault-feedback','alerts'].map((id) => [id, document.getElementById(id)]));
+const state = { devices: new Map(), selected: 'motor-001', history: [], alerts: [], metrics: null, search: '' };
+const elements = Object.fromEntries(['connection-dot','connection-label','last-update','metric-total','metric-healthy','metric-warning','metric-critical','metric-offline','metric-load','metric-latency','metric-throughput','device-rows','detail-title','detail-status','phase-grid','trend-chart','search','fault-type','inject-fault','stop-fault','fault-feedback','alerts'].map((id) => [id, document.getElementById(id)]));
 
 async function bootstrap() {
-  const [fleet, alerts] = await Promise.all([getJson('/api/devices'), getJson('/api/alerts')]);
+  const [fleet, alerts, metrics] = await Promise.all([getJson('/api/devices'), getJson('/api/alerts'), getJson('/api/metrics')]);
   updateDevices(fleet.devices);
   state.alerts = alerts.alerts;
+  state.metrics = metrics;
   await selectDevice(state.selected);
   render();
   connectStream();
@@ -17,6 +18,7 @@ function connectStream() {
   stream.addEventListener('telemetry', (event) => {
     const message = JSON.parse(event.data);
     updateDevices(message.devices);
+    state.metrics = message.metrics;
     const selected = state.devices.get(state.selected);
     if (selected) {
       state.history.push(selected);
@@ -39,11 +41,15 @@ async function selectDevice(deviceId) {
 
 function render() {
   const devices = [...state.devices.values()];
-  const counts = { healthy: 0, warning: 0, critical: 0 };
+  const counts = { healthy: 0, warning: 0, critical: 0, offline: 0 };
   for (const device of devices) counts[device.status]++;
   elements['metric-total'].textContent = devices.length;
   for (const status of Object.keys(counts)) elements[`metric-${status}`].textContent = counts[status];
   elements['metric-load'].textContent = `${Math.round(devices.reduce((sum, item) => sum + item.activePowerKw, 0))} kW`;
+  if (state.metrics) {
+    elements['metric-latency'].textContent = `${state.metrics.batchLatencyMs?.p95 ?? 0} ms`;
+    elements['metric-throughput'].textContent = `${state.metrics.sampleRate ?? 0} samples/s · ${state.metrics.telemetryRows ?? 0} stored`;
+  }
   if (devices[0]) elements['last-update'].textContent = new Date(devices[0].timestamp).toLocaleTimeString();
   renderRows(devices);
   renderDetail(state.devices.get(state.selected));
@@ -111,6 +117,9 @@ async function injectFault() {
   try {
     const type = elements['fault-type'].value;
     await getJson('/api/faults', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ deviceId: state.selected, type, durationSeconds: 30 }) });
+    const device = state.devices.get(state.selected);
+    if (device) device.injectedFault = type;
+    renderDetail(device);
     elements['fault-feedback'].textContent = `${type.replaceAll('_',' ')} injected into ${state.selected}.`;
     setTimeout(async () => { const result = await getJson('/api/alerts'); state.alerts = result.alerts; renderAlerts(); }, 1300);
   } catch (error) { elements['fault-feedback'].textContent = error.message; }
@@ -134,7 +143,7 @@ async function getJson(url, options) {
   return body;
 }
 
-function severity(status) { return { healthy: 0, warning: 1, critical: 2 }[status] ?? 0; }
+function severity(status) { return { healthy: 0, warning: 1, critical: 2, offline: 3 }[status] ?? 0; }
 elements['device-rows'].addEventListener('click', (event) => { const row = event.target.closest('tr[data-id]'); if (row) selectDevice(row.dataset.id); });
 elements.search.addEventListener('input', (event) => { state.search = event.target.value.trim().toLowerCase(); renderRows([...state.devices.values()]); });
 elements['inject-fault'].addEventListener('click', injectFault);

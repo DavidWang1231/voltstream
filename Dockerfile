@@ -3,6 +3,7 @@ WORKDIR /app
 COPY package.json ./
 COPY src ./src
 COPY public ./public
+RUN mkdir -p /app/data && chown -R node:node /app/data
 ENV PORT=3000
 EXPOSE 3000
 USER node

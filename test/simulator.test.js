@@ -54,3 +54,11 @@ test('manually clears an injected fault before its expiry', () => {
   assert.equal(recovered.alerts.length, 0);
   assert.equal(simulator.clearFault('motor-001'), false);
 });
+
+test('a disconnected device stops producing telemetry until cleared', () => {
+  const simulator = new MotorFleetSimulator({ count: 2, random: () => 0.5 });
+  simulator.injectFault('motor-001', 'disconnect', 300);
+  assert.deepEqual(simulator.sampleAll().map((item) => item.deviceId), ['motor-002']);
+  simulator.clearFault('motor-001');
+  assert.equal(simulator.sampleAll().length, 2);
+});

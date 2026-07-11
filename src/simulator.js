@@ -1,6 +1,6 @@
 import { detectFaults } from './detector.js';
 
-export const FAULT_TYPES = ['overcurrent', 'phase_loss', 'imbalance', 'bearing_wear', 'sensor_drift'];
+export const FAULT_TYPES = ['overcurrent', 'phase_loss', 'imbalance', 'bearing_wear', 'sensor_drift', 'disconnect'];
 
 export class MotorFleetSimulator {
   constructor({ count = 50, random = Math.random, now = () => Date.now() } = {}) {
@@ -32,11 +32,12 @@ export class MotorFleetSimulator {
   }
 
   sampleAll() {
-    return this.motors.map((motor) => this.sample(motor));
+    return this.motors.map((motor) => this.sample(motor)).filter(Boolean);
   }
 
   sample(motor) {
     if (motor.fault && motor.fault.expiresAt <= this.now()) motor.fault = null;
+    if (motor.fault?.type === 'disconnect') return null;
     motor.phase += 0.07;
     const load = 0.68 + 0.14 * Math.sin(motor.phase);
     const noise = (scale) => (this.random() - 0.5) * scale;

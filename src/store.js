@@ -33,6 +33,35 @@ export class TelemetryStore {
     return next;
   }
 
+  setInjectedFault(deviceId, type) {
+    const device = this.devices.get(deviceId);
+    if (device) this.devices.set(deviceId, { ...device, injectedFault: type });
+  }
+
+  clearInjectedFault(deviceId) {
+    const device = this.devices.get(deviceId);
+    if (device) this.devices.set(deviceId, { ...device, injectedFault: null });
+  }
+
+  sweepOffline(now = Date.now(), thresholdMs = 3500) {
+    const newlyOffline = [];
+    for (const [deviceId, device] of this.devices) {
+      const stale = now - Date.parse(device.timestamp) > thresholdMs;
+      if (!stale || device.status === 'offline') continue;
+      const timestamp = new Date(now).toISOString();
+      const item = {
+        code: 'device_offline', severity: 'critical', title: 'Device offline',
+        detail: `No telemetry received for more than ${(thresholdMs / 1000).toFixed(1)} seconds.`,
+        id: `${deviceId}:device_offline:${timestamp}`, deviceId, timestamp,
+      };
+      this.devices.set(deviceId, { ...device, status: 'offline', alertCount: 1 });
+      this.alerts.unshift(item);
+      newlyOffline.push(item);
+    }
+    this.alerts = this.alerts.slice(0, 100);
+    return newlyOffline;
+  }
+
   listDevices() {
     return [...this.devices.values()].sort((a, b) => a.deviceId.localeCompare(b.deviceId));
   }

@@ -12,6 +12,9 @@ The MVP is intentionally dependency-free: one Node.js process provides the simul
 - Detects critical and warning states with explainable engineering thresholds.
 - Streams live fleet state to the browser using Server-Sent Events (SSE).
 - Retains a bounded history per device and records alert transitions without flooding the log.
+- Persists downsampled telemetry and alerts in SQLite using WAL mode and a 24-hour retention policy.
+- Detects missing telemetry as an offline device condition.
+- Reports live throughput and p50/p95/p99 processing latency.
 - Runs without accounts, API keys, paid services, or third-party packages.
 
 ## Quick start
@@ -48,7 +51,9 @@ The code is split by responsibility so each MVP component can later be replaced 
 | --- | --- | --- |
 | `simulator.js` | Motor model and controlled faults | ESP32/STM32 edge agent over MQTT |
 | `detector.js` | Explainable threshold detection | Statistical and ML anomaly ensemble |
-| `store.js` | Bounded device history and alerts | TimescaleDB with retention policies |
+| `store.js` | Bounded hot history and offline detection | Distributed cache if scale requires it |
+| `persistent-store.js` | SQLite WAL time-series persistence | TimescaleDB with retention policies |
+| `metrics.js` | Throughput and latency instrumentation | Prometheus/OpenTelemetry export |
 | `event-hub.js` | Live SSE fan-out | MQTT/Kafka plus scalable gateway |
 | `app.js` | REST/SSE/static HTTP interface | Authenticated service layer |
 | `public/` | Responsive operations UI | Component-based production frontend |
@@ -73,6 +78,7 @@ The model is educational and synthetic; it is not suitable for protecting real m
 | `GET` | `/api/devices` | Latest reading for every motor |
 | `GET` | `/api/devices/:id/history?limit=60` | Recent readings for one motor |
 | `GET` | `/api/alerts?limit=25` | Recent alert transitions |
+| `GET` | `/api/metrics` | Throughput, latency, clients, and database row counts |
 | `GET` | `/api/events` | Live SSE telemetry stream |
 | `POST` | `/api/faults` | Inject a supported controlled fault |
 | `DELETE` | `/api/faults/:id` | Stop an injected fault immediately |
@@ -96,6 +102,9 @@ PORT=8080 DEVICE_COUNT=100 SAMPLE_INTERVAL_MS=500 npm start
 | `PORT` | `3000` | valid TCP port |
 | `DEVICE_COUNT` | `50` | 1–1000 |
 | `SAMPLE_INTERVAL_MS` | `1000` | minimum 250 ms |
+| `DB_PATH` | `data/voltstream.db` | writable SQLite path |
+| `PERSIST_INTERVAL_MS` | `5000` | minimum 1000 ms in the server |
+| `RETENTION_HOURS` | `24` | minimum 1 hour |
 
 ## Quality checks
 
@@ -109,7 +118,9 @@ The tests cover fault classification, fault expiry and recovery, bounded history
 ## Roadmap
 
 - [x] Real-time simulator, dashboard, explainable detector, and fault lab
-- [ ] Persist time series and alert acknowledgements in TimescaleDB
+- [x] Persist downsampled time series and alerts in SQLite WAL mode
+- [x] Detect device disconnects and expose pipeline performance metrics
+- [ ] Add alert acknowledgements and migrate the storage adapter to TimescaleDB
 - [ ] Add MQTT ingestion with device identity and offline detection
 - [ ] Benchmark throughput and p95/p99 end-to-end latency
 - [ ] Train anomaly models against normal-only windows and compare against rules

@@ -22,3 +22,13 @@ test('records only transitions into the same alert', () => {
   store.addSample(reading('2026-01-01T00:00:03Z', hot));
   assert.equal(store.getAlerts().length, 2);
 });
+
+test('marks stale devices offline once and recovers on new telemetry', () => {
+  const store = new TelemetryStore();
+  store.addSample(reading('2026-01-01T00:00:00.000Z'));
+  assert.equal(store.sweepOffline(Date.parse('2026-01-01T00:00:04.000Z'), 3500).length, 1);
+  assert.equal(store.getDevice('motor-001').status, 'offline');
+  assert.equal(store.sweepOffline(Date.parse('2026-01-01T00:00:05.000Z'), 3500).length, 0);
+  store.addSample(reading('2026-01-01T00:00:06.000Z'));
+  assert.equal(store.getDevice('motor-001').status, 'healthy');
+});

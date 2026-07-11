@@ -117,6 +117,16 @@ PORT=8080 DEVICE_COUNT=100 SAMPLE_INTERVAL_MS=500 npm start
 
 See [MQTT integration and telemetry schema](docs/mqtt.md) for the topic contract, external-device command, payload validation, and hardware path.
 
+## Measured local benchmark
+
+The included full-pipeline benchmark exercises QoS 1 publishers, the embedded broker, subscriber validation, fault detection, hot state, and downsampled SQLite persistence.
+
+```bash
+npm run benchmark -- --devices 1000 --publishers 8 --batch-size 100 --duration 5
+```
+
+On an Apple M5 development machine, two 1,000-device runs processed more than **82,500 messages/second** with **100% observed delivery** and **36–37 ms p95 end-to-end latency**. These are short, single-process local measurements rather than production capacity claims. See the [methodology, repeated results, machine specification, and limitations](docs/benchmark.md).
+
 ## Quality checks
 
 ```bash
@@ -134,7 +144,8 @@ The tests cover fault classification, fault expiry and recovery, bounded history
 - [x] Add MQTT ingestion with device identity, QoS 1, validation, and automatic reconnection
 - [x] Measure p50/p95/p99 end-to-end MQTT latency
 - [ ] Add alert acknowledgements and migrate the storage adapter to TimescaleDB
-- [ ] Run a reproducible high-load MQTT benchmark and publish results
+- [x] Run a reproducible high-load MQTT benchmark and publish measured results
+- [ ] Separate benchmark publishers and backend across processes/hosts and add TLS
 - [ ] Train anomaly models against normal-only windows and compare against rules
 - [ ] Connect an ESP32 plus current/temperature sensors
 - [ ] Deploy a public read-only demo and publish a short engineering report

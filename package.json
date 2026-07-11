@@ -1,6 +1,6 @@
 {
   "name": "voltstream",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Real-time three-phase motor telemetry and fault detection platform",
   "type": "module",
@@ -8,8 +8,9 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "device": "node scripts/mqtt-device.js",
+    "benchmark": "node scripts/benchmark.js",
     "test": "node --test",
-    "check": "node --check src/server.js && node --check src/mqtt-transport.js && node --check scripts/mqtt-device.js && node --check public/app.js"
+    "check": "node --check src/server.js && node --check src/mqtt-transport.js && node --check scripts/mqtt-device.js && node --check scripts/benchmark.js && node --check public/app.js"
   },
   "engines": {
     "node": ">=22"

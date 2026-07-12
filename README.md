@@ -26,6 +26,7 @@ The development setup runs as one command while preserving a production-style bo
 - Uses a real MQTT 3.1.1 publish/subscribe path with QoS 1 and automatic client reconnection.
 - Starts a localhost-only Aedes broker by default or connects to an external broker through `MQTT_URL`.
 - Optionally requires MQTT username/password authentication without exposing credentials in diagnostics.
+- Supports verified MQTT TLS and bearer-token protection for operator write actions.
 
 ## Quick start
 
@@ -102,8 +103,11 @@ Example:
 ```bash
 curl -X POST http://localhost:3000/api/faults \
   -H 'content-type: application/json' \
+  -H 'authorization: Bearer your-operator-token' \
   -d '{"deviceId":"motor-001","type":"phase_loss","durationSeconds":30}'
 ```
+
+When `API_TOKEN` is set, public reads remain available while fault injection, fault clearing, and alert acknowledgement require the bearer token. The browser asks for it only when an operator first performs a protected action and keeps it in session storage.
 
 ## Configuration
 
@@ -126,6 +130,11 @@ PORT=8080 DEVICE_COUNT=100 SAMPLE_INTERVAL_MS=500 npm start
 | `MQTT_TOPIC_PREFIX` | `voltstream/v1` | versioned topic root |
 | `MQTT_USERNAME` | unset | MQTT username; must be paired with `MQTT_PASSWORD` |
 | `MQTT_PASSWORD` | unset | MQTT password; keep it in an ignored `.env` file |
+| `MQTT_TLS_KEY` | unset | embedded broker PEM private key path |
+| `MQTT_TLS_CERT` | unset | embedded broker PEM certificate path; enables `mqtts://` |
+| `MQTT_TLS_CA` | unset | trusted CA/certificate path for MQTT clients |
+| `MQTT_TLS_SERVERNAME` | unset | optional certificate hostname override |
+| `API_TOKEN` | unset | bearer token protecting write APIs; minimum 16 characters |
 
 See [MQTT integration and telemetry schema](docs/mqtt.md) for the topic contract, external-device command, payload validation, and hardware path.
 
@@ -157,9 +166,10 @@ The tests cover fault classification, fault expiry and recovery, bounded history
 - [x] Measure p50/p95/p99 end-to-end MQTT latency
 - [x] Add alert acknowledgements and an operator-facing System Diagnostics panel
 - [x] Add optional MQTT username/password authentication
+- [x] Add verified MQTT TLS and bearer-token protection for operator writes
 - [ ] Migrate the storage adapter to TimescaleDB
 - [x] Run a reproducible high-load MQTT benchmark and publish measured results
-- [ ] Add MQTT TLS and per-device topic authorization
+- [ ] Add per-device MQTT topic authorization
 - [ ] Separate benchmark publishers and backend across processes/hosts
 - [ ] Train anomaly models against normal-only windows and compare against rules
 - [ ] Connect an ESP32 plus current/temperature sensors

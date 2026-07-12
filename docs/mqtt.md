@@ -48,6 +48,24 @@ npm start
 
 The backend subscriber and built-in simulator authenticate automatically with the same environment variables. An invalid client is rejected before it can publish telemetry. Never commit real credentials; `.env` is ignored by Git.
 
+## Verified TLS for local development
+
+Generate a localhost-only self-signed certificate, then start the embedded broker on `mqtts://127.0.0.1:8883`:
+
+```bash
+npm run certs:dev
+
+MQTT_USERNAME=voltstream \
+MQTT_PASSWORD='replace-with-a-long-random-password' \
+MQTT_TLS_KEY=certs/dev/server-key.pem \
+MQTT_TLS_CERT=certs/dev/server-cert.pem \
+MQTT_TLS_CA=certs/dev/server-cert.pem \
+API_TOKEN='replace-with-a-long-random-operator-token' \
+npm start
+```
+
+The generated PEM files are ignored by Git. Clients keep certificate verification enabled and explicitly trust the development certificate; the implementation never uses `rejectUnauthorized: false`.
+
 ## Run an external simulated device
 
 Start VoltStream in one terminal, then run this in another:
@@ -65,6 +83,15 @@ npm run device -- --id external-motor-001 --url mqtt://127.0.0.1:1883
 ```
 
 The device script also accepts `--username` and `--password`, but environment variables are preferred because command-line arguments may be visible in process listings.
+
+For the TLS broker, use `mqtts://` and provide the CA path:
+
+```bash
+MQTT_USERNAME=voltstream \
+MQTT_PASSWORD='replace-with-a-long-random-password' \
+MQTT_TLS_CA=certs/dev/server-cert.pem \
+npm run device -- --id external-motor-001 --url mqtts://127.0.0.1:8883
+```
 
 The new device will appear in the fleet table after its first message. Stop it with `Ctrl+C`; after 3.5 seconds VoltStream will mark it offline.
 

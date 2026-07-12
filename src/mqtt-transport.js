@@ -1,5 +1,6 @@
-import { createServer } from 'node:net';
 import { timingSafeEqual } from 'node:crypto';
+import { createServer as createNetServer } from 'node:net';
+import { createServer as createTlsServer } from 'node:tls';
 import { Aedes } from 'aedes';
 import { connectAsync } from 'mqtt';
 import { detectFaults } from './detector.js';
@@ -7,13 +8,18 @@ import { detectFaults } from './detector.js';
 export const DEFAULT_TOPIC_PREFIX = 'voltstream/v1';
 
 export class EmbeddedMqttBroker {
-  constructor({ host = '127.0.0.1', port = 1883, username = null, password = null } = {}) {
+  constructor({
+    host = '127.0.0.1', port = 1883, username = null, password = null, tls = null,
+  } = {}) {
     validateCredentials(username, password);
+    validateTls(tls);
     this.host = host;
     this.port = port;
     this.username = username;
     this.password = password;
     this.authRequired = Boolean(username);
+    this.tls = tls;
+    this.tlsEnabled = Boolean(tls);
     this.broker = null;
     this.server = null;
     this.messagesReceived = 0;
@@ -29,7 +35,9 @@ export class EmbeddedMqttBroker {
         return done(error, false);
       },
     } : {});
-    this.server = createServer(this.broker.handle);
+    this.server = this.tlsEnabled
+      ? createTlsServer({ key: this.tls.key, cert: this.tls.cert, minVersion: 'TLSv1.2' }, this.broker.handle)
+      : createNetServer(this.broker.handle);
     this.broker.on('publish', (packet, client) => {
       if (client && packet.topic.includes('/telemetry')) this.messagesReceived += 1;
     });
@@ -46,7 +54,7 @@ export class EmbeddedMqttBroker {
   }
 
   get url() {
-    return `mqtt://${this.host}:${this.port}`;
+    return `${this.tlsEnabled ? 'mqtts' : 'mqtt'}://${this.host}:${this.port}`;
   }
 
   stats() {
@@ -55,6 +63,7 @@ export class EmbeddedMqttBroker {
       connectedClients: this.broker?.connectedClients ?? 0,
       messagesReceived: this.messagesReceived,
       authRequired: this.authRequired,
+      tlsEnabled: this.tlsEnabled,
       host: this.host,
       port: this.port,
     };
@@ -72,6 +81,7 @@ export class MqttTelemetrySubscriber {
   constructor({
     url, topicPrefix = DEFAULT_TOPIC_PREFIX, onSample, clientId = 'voltstream-backend',
     username = null, password = null,
+    ca = null, servername = null,
   }) {
     validateCredentials(username, password);
     this.url = url;
@@ -80,6 +90,8 @@ export class MqttTelemetrySubscriber {
     this.clientId = clientId;
     this.username = username;
     this.password = password;
+    this.ca = ca;
+    this.servername = servername;
     this.client = null;
     this.received = 0;
     this.rejected = 0;
@@ -90,6 +102,7 @@ export class MqttTelemetrySubscriber {
     this.client = await connectAsync(this.url, {
       clientId: this.clientId, clean: true, reconnectPeriod: 1000, protocolVersion: 4,
       ...connectionCredentials(this.username, this.password),
+      ...tlsConnectionOptions(this.url, this.ca, this.servername),
     });
     await this.client.subscribeAsync(`${this.topicPrefix}/devices/+/telemetry`, { qos: 1 });
     this.client.on('message', (topic, payload) => this.handleMessage(topic, payload));
@@ -116,6 +129,7 @@ export class MqttTelemetrySubscriber {
       connected: Boolean(this.client?.connected), received: this.received,
       rejected: this.rejected, lastMessageAt: this.lastMessageAt,
       authenticated: Boolean(this.username || credentialsInUrl(this.url)),
+      tls: this.url.startsWith('mqtts:'),
       subscription: `${this.topicPrefix}/devices/+/telemetry`,
     };
   }
@@ -129,6 +143,7 @@ export class MqttFleetPublisher {
   constructor({
     url, topicPrefix = DEFAULT_TOPIC_PREFIX, clientId = 'voltstream-simulator',
     username = null, password = null,
+    ca = null, servername = null,
   }) {
     validateCredentials(username, password);
     this.url = url;
@@ -136,6 +151,8 @@ export class MqttFleetPublisher {
     this.clientId = clientId;
     this.username = username;
     this.password = password;
+    this.ca = ca;
+    this.servername = servername;
     this.client = null;
     this.published = 0;
   }
@@ -144,6 +161,7 @@ export class MqttFleetPublisher {
     this.client = await connectAsync(this.url, {
       clientId: this.clientId, clean: true, reconnectPeriod: 1000, protocolVersion: 4,
       ...connectionCredentials(this.username, this.password),
+      ...tlsConnectionOptions(this.url, this.ca, this.servername),
     });
     return this;
   }
@@ -161,6 +179,7 @@ export class MqttFleetPublisher {
     return {
       connected: Boolean(this.client?.connected), published: this.published,
       authenticated: Boolean(this.username || credentialsInUrl(this.url)),
+      tls: this.url.startsWith('mqtts:'),
     };
   }
 
@@ -175,8 +194,23 @@ function validateCredentials(username, password) {
   }
 }
 
+function validateTls(tls) {
+  if (tls && (!tls.key || !tls.cert)) {
+    throw new Error('MQTT TLS key and certificate must be configured together');
+  }
+}
+
 function connectionCredentials(username, password) {
   return username ? { username, password } : {};
+}
+
+function tlsConnectionOptions(url, ca, servername) {
+  if (!url.startsWith('mqtts:')) return {};
+  return {
+    rejectUnauthorized: true,
+    ...(ca ? { ca } : {}),
+    ...(servername ? { servername } : {}),
+  };
 }
 
 function credentialsInUrl(value) {

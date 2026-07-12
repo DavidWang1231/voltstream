@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
 import { setImmediate as waitForImmediate } from 'node:timers/promises';
 import { createApp } from './app.js';
 import { EventHub } from './event-hub.js';
@@ -18,14 +19,23 @@ const config = {
   retentionHours: Math.max(1, Number(process.env.RETENTION_HOURS) || 24),
   transportMode: process.env.TRANSPORT_MODE === 'direct' ? 'direct' : 'mqtt',
   mqttHost: process.env.MQTT_HOST || '127.0.0.1',
-  mqttPort: Number(process.env.MQTT_PORT) || 1883,
+  mqttPort: Number(process.env.MQTT_PORT) || (process.env.MQTT_TLS_CERT ? 8883 : 1883),
   mqttUrl: process.env.MQTT_URL || null,
   mqttUsername: process.env.MQTT_USERNAME || null,
   mqttPassword: process.env.MQTT_PASSWORD || null,
+  mqttTlsKeyPath: process.env.MQTT_TLS_KEY || null,
+  mqttTlsCertPath: process.env.MQTT_TLS_CERT || null,
+  mqttTlsCaPath: process.env.MQTT_TLS_CA || null,
+  mqttTlsServername: process.env.MQTT_TLS_SERVERNAME || null,
+  apiToken: process.env.API_TOKEN || null,
   topicPrefix: process.env.MQTT_TOPIC_PREFIX || DEFAULT_TOPIC_PREFIX,
 };
 
 async function main() {
+  if (config.apiToken && config.apiToken.length < 16) {
+    throw new Error('API_TOKEN must be at least 16 characters');
+  }
+  const mqttTls = loadMqttTls(config);
   const store = new PersistentTelemetryStore({
     dbPath: config.dbPath, persistIntervalMs: config.persistIntervalMs,
     retentionHours: config.retentionHours,
@@ -44,6 +54,7 @@ async function main() {
       broker = await new EmbeddedMqttBroker({
         host: config.mqttHost, port: config.mqttPort,
         username: config.mqttUsername, password: config.mqttPassword,
+        tls: mqttTls.server,
       }).start();
       mqttUrl = broker.url;
     } else {
@@ -52,6 +63,7 @@ async function main() {
     subscriber = await new MqttTelemetrySubscriber({
       url: mqttUrl, topicPrefix: config.topicPrefix,
       username: config.mqttUsername, password: config.mqttPassword,
+      ca: mqttTls.ca, servername: config.mqttTlsServername,
       onSample: (sample, endToEndLatencyMs) => {
         store.addSample(sample);
         metrics.recordBatch(1, Math.max(0, endToEndLatencyMs));
@@ -60,6 +72,7 @@ async function main() {
     publisher = await new MqttFleetPublisher({
       url: mqttUrl, topicPrefix: config.topicPrefix,
       username: config.mqttUsername, password: config.mqttPassword,
+      ca: mqttTls.ca, servername: config.mqttTlsServername,
     }).start();
   }
 
@@ -68,9 +81,11 @@ async function main() {
     mqtt: config.transportMode === 'mqtt' ? {
       url: safeBrokerUrl(mqttUrl), topicPrefix: config.topicPrefix,
       authentication: { enabled: mqttAuthenticationEnabled(mqttUrl, config.mqttUsername) },
+      encryption: { tls: mqttUrl?.startsWith('mqtts:') ?? false },
       broker: broker?.stats() ?? { embedded: false },
       subscriber: subscriber?.stats(), publisher: publisher?.stats(),
     } : null,
+    api: { writeProtectionEnabled: Boolean(config.apiToken) },
   });
 
   let tickRunning = false;
@@ -104,7 +119,9 @@ async function main() {
   const timer = setInterval(() => void tick(), config.intervalMs);
   timer.unref();
 
-  const server = createServer(createApp({ store, simulator, hub, metrics, getSystemStats }));
+  const server = createServer(createApp({
+    store, simulator, hub, metrics, getSystemStats, apiToken: config.apiToken,
+  }));
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(config.port, () => {
@@ -118,7 +135,9 @@ async function main() {
   console.log(`Transport: ${config.transportMode}${mqttUrl ? ` (${safeBrokerUrl(mqttUrl)})` : ''}`);
   if (config.transportMode === 'mqtt') {
     console.log(`MQTT authentication: ${mqttAuthenticationEnabled(mqttUrl, config.mqttUsername) ? 'username/password enabled' : 'disabled (local development)'}`);
+    console.log(`MQTT encryption: ${mqttUrl.startsWith('mqtts:') ? 'TLS enabled' : 'disabled (local development)'}`);
   }
+  console.log(`API write protection: ${config.apiToken ? 'bearer token enabled' : 'disabled (local development)'}`);
   console.log(`Persisting snapshots to ${config.dbPath} every ${config.persistIntervalMs} ms`);
 
   let shuttingDown = false;
@@ -153,6 +172,23 @@ function mqttAuthenticationEnabled(value, configuredUsername) {
   } catch {
     return false;
   }
+}
+
+function loadMqttTls({ mqttTlsKeyPath, mqttTlsCertPath, mqttTlsCaPath, mqttUrl }) {
+  if (Boolean(mqttTlsKeyPath) !== Boolean(mqttTlsCertPath)) {
+    throw new Error('MQTT_TLS_KEY and MQTT_TLS_CERT must be configured together');
+  }
+  if (mqttUrl?.startsWith('mqtts:') && !mqttTlsCaPath) {
+    return { server: null, ca: null };
+  }
+  if (!mqttTlsCertPath) {
+    return { server: null, ca: mqttTlsCaPath ? readFileSync(mqttTlsCaPath) : null };
+  }
+  const cert = readFileSync(mqttTlsCertPath);
+  return {
+    server: { key: readFileSync(mqttTlsKeyPath), cert },
+    ca: readFileSync(mqttTlsCaPath || mqttTlsCertPath),
+  };
 }
 
 main().catch((error) => {

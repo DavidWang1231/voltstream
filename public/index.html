@@ -38,7 +38,10 @@
     <section class="panel diagnostics-panel" aria-labelledby="diagnostics-title">
       <div class="diagnostics-head">
         <div><p class="eyebrow">SYSTEM DIAGNOSTICS</p><h2 id="diagnostics-title">Live data pipeline health</h2></div>
-        <span id="diagnostics-status" class="diagnostics-status starting"><i></i>Starting diagnostics</span>
+        <div class="diagnostics-badges">
+          <span id="api-security-status" class="security-chip starting">API security loading</span>
+          <span id="diagnostics-status" class="diagnostics-status starting"><i></i>Starting diagnostics</span>
+        </div>
       </div>
       <div class="pipeline-flow" aria-label="Telemetry processing pipeline">
         <div><span>01</span><strong>MQTT broker</strong><small id="diag-broker">Connecting</small></div><b>→</b>
@@ -46,6 +49,12 @@
         <div><span>03</span><strong>Fault detection</strong><small id="diag-batches">0 batches</small></div><b>→</b>
         <div><span>04</span><strong>SQLite WAL</strong><small id="diag-stored">0 rows stored</small></div><b>→</b>
         <div><span>05</span><strong>Live dashboard</strong><small id="diag-clients">0 SSE clients</small></div>
+      </div>
+      <div id="operator-access" class="operator-access" hidden>
+        <div><strong>Operator access</strong><small>Required only for fault controls and alert acknowledgement</small></div>
+        <label><span>API token</span><input id="operator-token" type="password" autocomplete="off" placeholder="Enter operator token"></label>
+        <button id="save-operator-token" type="button">Use token for this tab</button>
+        <small id="operator-token-status" aria-live="polite">Token not set</small>
       </div>
       <div class="diagnostic-grid">
         <article><span>Processing rate</span><strong id="diag-rate">0 samples/s</strong><small>Validated telemetry per second</small></article>

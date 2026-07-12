@@ -1,10 +1,12 @@
 import { MqttFleetPublisher } from '../src/mqtt-transport.js';
 import { MotorFleetSimulator } from '../src/simulator.js';
+import { readFileSync } from 'node:fs';
 
 const options = parseArgs(process.argv.slice(2));
 const publisher = await new MqttFleetPublisher({
   url: options.url, topicPrefix: options.topicPrefix, clientId: `edge-${options.id}`,
   username: options.username, password: options.password,
+  ca: options.caPath ? readFileSync(options.caPath) : null,
 }).start();
 const simulator = new MotorFleetSimulator({ count: 1 });
 
@@ -39,6 +41,7 @@ function parseArgs(args) {
     topicPrefix: values.get('topic-prefix') || 'voltstream/v1',
     username: values.get('username') || process.env.MQTT_USERNAME || null,
     password: values.get('password') || process.env.MQTT_PASSWORD || null,
+    caPath: values.get('ca') || process.env.MQTT_TLS_CA || null,
     intervalMs,
   };
 }

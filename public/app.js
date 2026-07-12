@@ -60,7 +60,7 @@ function render() {
     const mqttConnected = state.metrics.transportMode === 'mqtt' && subscriber?.connected && publisher?.connected;
     elements['mqtt-dot'].className = `dot ${mqttConnected ? 'live' : 'offline'}`;
     elements['mqtt-label'].textContent = mqttConnected
-      ? `MQTT connected · ${subscriber.received} received`
+      ? `MQTT ${state.metrics.mqtt?.authentication?.enabled ? 'authenticated' : 'connected'} · ${subscriber.received} received`
       : state.metrics.transportMode === 'direct' ? 'Direct transport' : 'MQTT reconnecting';
     renderDiagnostics();
   }
@@ -139,7 +139,9 @@ function renderDiagnostics() {
   elements['diagnostics-status'].className = `diagnostics-status ${mqttHealthy ? 'healthy' : 'degraded'}`;
   elements['diagnostics-status'].innerHTML = `<i></i>${mqttHealthy ? 'All pipeline stages operational' : 'Transport connection degraded'}`;
   elements['diag-broker'].textContent = metrics.transportMode === 'direct'
-    ? 'Direct mode' : mqttHealthy ? `Connected · ${metrics.mqtt?.url ?? 'broker'}` : 'Reconnecting';
+    ? 'Direct mode' : mqttHealthy
+      ? `${metrics.mqtt?.authentication?.enabled ? 'Authenticated' : 'Connected'} · ${metrics.mqtt?.url ?? 'broker'}`
+      : 'Reconnecting';
   elements['diag-received'].textContent = `${subscriber?.received ?? metrics.samplesProcessed ?? 0} received`;
   elements['diag-batches'].textContent = `${metrics.batchesProcessed ?? 0} batches checked`;
   elements['diag-stored'].textContent = `${metrics.telemetryRows ?? 0} rows stored`;

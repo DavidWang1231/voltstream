@@ -1,4 +1,4 @@
-# MQTT integration
+# MQTT integration and authentication
 
 VoltStream v0.3 separates device simulation from monitoring with an MQTT 3.1.1 publish/subscribe boundary. The default development setup starts an Aedes broker on `127.0.0.1:1883`; production-style deployments can set `MQTT_URL` to use Mosquitto, EMQX, HiveMQ, or another compatible broker.
 
@@ -36,6 +36,18 @@ Telemetry is published at QoS 1. The topic device identifier must match the iden
 
 The backend rejects malformed JSON, unsupported schema versions, invalid device identifiers, topic/payload identity mismatches, invalid timestamps, and non-finite measurements. Fault alerts are calculated by the backend rather than trusted from the device.
 
+## Username/password authentication
+
+Local development remains one-command by default. To require credentials on the embedded broker, configure both values:
+
+```bash
+MQTT_USERNAME=voltstream \
+MQTT_PASSWORD='replace-with-a-long-random-password' \
+npm start
+```
+
+The backend subscriber and built-in simulator authenticate automatically with the same environment variables. An invalid client is rejected before it can publish telemetry. Never commit real credentials; `.env` is ignored by Git.
+
 ## Run an external simulated device
 
 Start VoltStream in one terminal, then run this in another:
@@ -43,6 +55,16 @@ Start VoltStream in one terminal, then run this in another:
 ```bash
 npm run device -- --id external-motor-001 --url mqtt://127.0.0.1:1883
 ```
+
+When authentication is enabled, pass credentials through environment variables:
+
+```bash
+MQTT_USERNAME=voltstream \
+MQTT_PASSWORD='replace-with-a-long-random-password' \
+npm run device -- --id external-motor-001 --url mqtt://127.0.0.1:1883
+```
+
+The device script also accepts `--username` and `--password`, but environment variables are preferred because command-line arguments may be visible in process listings.
 
 The new device will appear in the fleet table after its first message. Stop it with `Ctrl+C`; after 3.5 seconds VoltStream will mark it offline.
 

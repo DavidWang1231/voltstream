@@ -4,6 +4,12 @@ VoltStream is a real-time monitoring and fault-injection lab for a fleet of 600 
 
 The development setup runs as one command while preserving a production-style boundary between devices and the backend: simulated edge devices publish QoS 1 MQTT telemetry, an independent subscriber validates and processes it, SQLite persists downsampled history, and Server-Sent Events update the operations dashboard.
 
+[Try the public interactive demo](https://voltstream-davidwang.wangjiacheng1231.chatgpt.site) · [Read the benchmark](docs/benchmark.md) · [MQTT integration guide](docs/mqtt.md)
+
+> The public site is a browser-side portfolio demo. The repository contains the full MQTT broker, telemetry subscriber, SQLite pipeline, API, dashboard, benchmarks, and tests.
+
+![VoltStream public portfolio demo](docs/voltstream-demo.jpg)
+
 ## Demo capabilities
 
 - Simulates 50 independently loaded motors at 1 Hz.
@@ -148,7 +154,8 @@ The tests cover fault classification, fault expiry and recovery, bounded history
 - [ ] Separate benchmark publishers and backend across processes/hosts and add TLS
 - [ ] Train anomaly models against normal-only windows and compare against rules
 - [ ] Connect an ESP32 plus current/temperature sensors
-- [ ] Deploy a public read-only demo and publish a short engineering report
+- [x] Deploy a public interactive portfolio demo
+- [ ] Publish a short engineering report
 
 ## Safety and scope
 

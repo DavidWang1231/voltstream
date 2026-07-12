@@ -1,5 +1,5 @@
 const state = { devices: new Map(), selected: 'motor-001', history: [], alerts: [], metrics: null, search: '' };
-const elements = Object.fromEntries(['connection-dot','connection-label','mqtt-dot','mqtt-label','last-update','metric-total','metric-healthy','metric-warning','metric-critical','metric-offline','metric-load','metric-latency','metric-throughput','diagnostics-status','diag-broker','diag-received','diag-batches','diag-stored','diag-clients','diag-rate','diag-p50','diag-p95','diag-p99','diag-unacknowledged','diag-uptime','device-rows','detail-title','detail-status','phase-grid','trend-chart','search','fault-type','inject-fault','stop-fault','fault-feedback','alerts'].map((id) => [id, document.getElementById(id)]));
+const elements = Object.fromEntries(['connection-dot','connection-label','mqtt-dot','mqtt-label','last-update','metric-total','metric-healthy','metric-warning','metric-critical','metric-offline','metric-load','metric-latency','metric-throughput','diagnostics-status','api-security-status','operator-access','operator-token','save-operator-token','operator-token-status','diag-broker','diag-received','diag-batches','diag-stored','diag-clients','diag-rate','diag-p50','diag-p95','diag-p99','diag-unacknowledged','diag-uptime','device-rows','detail-title','detail-status','phase-grid','trend-chart','search','fault-type','inject-fault','stop-fault','fault-feedback','alerts'].map((id) => [id, document.getElementById(id)]));
 
 async function bootstrap() {
   const [fleet, alerts, metrics] = await Promise.all([getJson('/api/devices'), getJson('/api/alerts'), getJson('/api/metrics')]);
@@ -60,7 +60,7 @@ function render() {
     const mqttConnected = state.metrics.transportMode === 'mqtt' && subscriber?.connected && publisher?.connected;
     elements['mqtt-dot'].className = `dot ${mqttConnected ? 'live' : 'offline'}`;
     elements['mqtt-label'].textContent = mqttConnected
-      ? `MQTT ${state.metrics.mqtt?.authentication?.enabled ? 'authenticated' : 'connected'} · ${subscriber.received} received`
+      ? `MQTT ${state.metrics.mqtt?.encryption?.tls ? 'TLS secured' : state.metrics.mqtt?.authentication?.enabled ? 'authenticated' : 'connected'} · ${subscriber.received} received`
       : state.metrics.transportMode === 'direct' ? 'Direct transport' : 'MQTT reconnecting';
     renderDiagnostics();
   }
@@ -140,8 +140,14 @@ function renderDiagnostics() {
   elements['diagnostics-status'].innerHTML = `<i></i>${mqttHealthy ? 'All pipeline stages operational' : 'Transport connection degraded'}`;
   elements['diag-broker'].textContent = metrics.transportMode === 'direct'
     ? 'Direct mode' : mqttHealthy
-      ? `${metrics.mqtt?.authentication?.enabled ? 'Authenticated' : 'Connected'} · ${metrics.mqtt?.url ?? 'broker'}`
+      ? `${metrics.mqtt?.encryption?.tls ? 'TLS secured' : metrics.mqtt?.authentication?.enabled ? 'Authenticated' : 'Connected'} · ${metrics.mqtt?.url ?? 'broker'}`
       : 'Reconnecting';
+  elements['api-security-status'].className = `security-chip ${metrics.api?.writeProtectionEnabled ? 'protected' : 'open'}`;
+  elements['api-security-status'].textContent = metrics.api?.writeProtectionEnabled ? 'API writes protected' : 'API writes open';
+  elements['operator-access'].hidden = !metrics.api?.writeProtectionEnabled;
+  if (metrics.api?.writeProtectionEnabled && storedOperatorToken()) {
+    elements['operator-token-status'].textContent = 'Token saved for this tab';
+  }
   elements['diag-received'].textContent = `${subscriber?.received ?? metrics.samplesProcessed ?? 0} received`;
   elements['diag-batches'].textContent = `${metrics.batchesProcessed ?? 0} batches checked`;
   elements['diag-stored'].textContent = `${metrics.telemetryRows ?? 0} rows stored`;
@@ -163,7 +169,7 @@ async function injectFault() {
   elements['inject-fault'].disabled = true;
   try {
     const type = elements['fault-type'].value;
-    await getJson('/api/faults', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ deviceId: state.selected, type, durationSeconds: 30 }) });
+    await operatorJson('/api/faults', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ deviceId: state.selected, type, durationSeconds: 30 }) });
     const device = state.devices.get(state.selected);
     if (device) device.injectedFault = type;
     renderDetail(device);
@@ -176,7 +182,7 @@ async function injectFault() {
 async function stopFault() {
   elements['stop-fault'].disabled = true;
   try {
-    const result = await getJson(`/api/faults/${encodeURIComponent(state.selected)}`, { method: 'DELETE' });
+    const result = await operatorJson(`/api/faults/${encodeURIComponent(state.selected)}`, { method: 'DELETE' });
     elements['fault-feedback'].textContent = result.cleared
       ? `Fault stopped on ${state.selected}; recovery will appear within one second.`
       : `${state.selected} has no active injected fault.`;
@@ -187,7 +193,7 @@ async function acknowledgeAlert(alertId, button) {
   button.disabled = true;
   button.textContent = 'Saving…';
   try {
-    const { alert } = await getJson(`/api/alerts/${encodeURIComponent(alertId)}/acknowledgement`, {
+    const { alert } = await operatorJson(`/api/alerts/${encodeURIComponent(alertId)}/acknowledgement`, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ acknowledgedBy: 'dashboard operator' }),
     });
@@ -204,8 +210,45 @@ async function acknowledgeAlert(alertId, button) {
 async function getJson(url, options) {
   const response = await fetch(url, options);
   const body = await response.json();
-  if (!response.ok) throw new Error(body.error ?? `Request failed: ${response.status}`);
+  if (!response.ok) {
+    const error = new Error(body.error ?? `Request failed: ${response.status}`);
+    error.status = response.status;
+    throw error;
+  }
   return body;
+}
+
+async function operatorJson(url, options = {}) {
+  if (!state.metrics?.api?.writeProtectionEnabled) return getJson(url, options);
+  const token = storedOperatorToken();
+  if (!token) throw new Error('Enter the operator token in System Diagnostics first.');
+  try {
+    return await getJson(url, {
+      ...options, headers: { ...options.headers, Authorization: `Bearer ${token}` },
+    });
+  } catch (error) {
+    if (error.status === 401) {
+      sessionStorage.removeItem('voltstream.operatorToken');
+      elements['operator-token-status'].textContent = 'Token rejected — enter the correct token';
+      throw new Error('Operator token rejected. Try the action again to enter a new token.');
+    }
+    throw error;
+  }
+}
+
+function storedOperatorToken() {
+  return sessionStorage.getItem('voltstream.operatorToken');
+}
+
+function saveOperatorToken() {
+  const token = elements['operator-token'].value.trim();
+  if (!token) {
+    elements['operator-token-status'].textContent = 'Enter a token first';
+    return;
+  }
+  sessionStorage.setItem('voltstream.operatorToken', token);
+  elements['operator-token'].value = '';
+  elements['operator-token-status'].textContent = 'Token saved for this tab';
 }
 
 function severity(status) { return { healthy: 0, warning: 1, critical: 2, offline: 3 }[status] ?? 0; }
@@ -229,6 +272,10 @@ elements['device-rows'].addEventListener('click', (event) => { const row = event
 elements.search.addEventListener('input', (event) => { state.search = event.target.value.trim().toLowerCase(); renderRows([...state.devices.values()]); });
 elements['inject-fault'].addEventListener('click', injectFault);
 elements['stop-fault'].addEventListener('click', stopFault);
+elements['save-operator-token'].addEventListener('click', saveOperatorToken);
+elements['operator-token'].addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') saveOperatorToken();
+});
 elements.alerts.addEventListener('click', (event) => {
   const button = event.target.closest('button[data-ack-id]');
   if (button) acknowledgeAlert(button.dataset.ackId, button);

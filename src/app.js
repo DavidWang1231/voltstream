@@ -1,4 +1,5 @@
 import { createReadStream, statSync } from 'node:fs';
+import { timingSafeEqual } from 'node:crypto';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FAULT_TYPES } from './simulator.js';
@@ -6,10 +7,18 @@ import { FAULT_TYPES } from './simulator.js';
 const publicDir = fileURLToPath(new URL('../public/', import.meta.url));
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
 
-export function createApp({ store, simulator, hub, metrics = null, getSystemStats = () => ({}) }) {
+export function createApp({
+  store, simulator, hub, metrics = null, getSystemStats = () => ({}), apiToken = null,
+}) {
   return async function app(request, response) {
     try {
       const url = new URL(request.url, 'http://localhost');
+      if (apiToken && isProtectedMutation(request.method, url.pathname)
+        && !validBearerToken(request.headers.authorization, apiToken)) {
+        return json(response, 401, { error: 'Operator API token required' }, {
+          'WWW-Authenticate': 'Bearer realm="voltstream-operator"',
+        });
+      }
       if (request.method === 'GET' && url.pathname === '/healthz') {
         return json(response, 200, { status: 'ok', devices: store.listDevices().length, streamClients: hub.size });
       }
@@ -87,9 +96,25 @@ export function createApp({ store, simulator, hub, metrics = null, getSystemStat
   };
 }
 
-function json(response, status, body) {
-  response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+function json(response, status, body, extraHeaders = {}) {
+  response.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...extraHeaders,
+  });
   response.end(JSON.stringify(body));
+}
+
+function isProtectedMutation(method, pathname) {
+  return (method === 'POST' && pathname === '/api/faults')
+    || (method === 'DELETE' && /^\/api\/faults\/[^/]+$/.test(pathname))
+    || (method === 'PATCH' && /^\/api\/alerts\/[^/]+\/acknowledgement$/.test(pathname));
+}
+
+function validBearerToken(header, expected) {
+  const match = typeof header === 'string' ? header.match(/^Bearer (.+)$/i) : null;
+  if (!match) return false;
+  const actualBuffer = Buffer.from(match[1]);
+  const expectedBuffer = Buffer.from(expected);
+  return actualBuffer.length === expectedBuffer.length && timingSafeEqual(actualBuffer, expectedBuffer);
 }
 
 async function readJson(request) {

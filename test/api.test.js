@@ -6,11 +6,11 @@ import { EventHub } from '../src/event-hub.js';
 import { MotorFleetSimulator } from '../src/simulator.js';
 import { TelemetryStore } from '../src/store.js';
 
-async function fixture() {
+async function fixture({ apiToken = null } = {}) {
   const simulator = new MotorFleetSimulator({ count: 2, random: () => 0.5 });
   const store = new TelemetryStore();
   simulator.sampleAll().forEach((sample) => store.addSample(sample));
-  const server = createServer(createApp({ store, simulator, hub: new EventHub() }));
+  const server = createServer(createApp({ store, simulator, hub: new EventHub(), apiToken }));
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
   return {
@@ -79,4 +79,26 @@ test('acknowledges an alert through the API', async (context) => {
     method: 'PATCH', headers: { 'content-type': 'application/json' }, body: '{}',
   });
   assert.equal(missing.status, 404);
+});
+
+test('protects mutations with a bearer token while keeping reads public', async (context) => {
+  const apiToken = 'test-operator-token-12345';
+  const app = await fixture({ apiToken }); context.after(app.close);
+  const payload = JSON.stringify({ deviceId: 'motor-001', type: 'bearing_wear' });
+
+  const publicRead = await fetch(`${app.base}/api/devices`);
+  assert.equal(publicRead.status, 200);
+  const missing = await fetch(`${app.base}/api/faults`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: payload,
+  });
+  assert.equal(missing.status, 401);
+  assert.match(missing.headers.get('www-authenticate'), /^Bearer/);
+  const incorrect = await fetch(`${app.base}/api/faults`, {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer wrong-token' }, body: payload,
+  });
+  assert.equal(incorrect.status, 401);
+  const accepted = await fetch(`${app.base}/api/faults`, {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${apiToken}` }, body: payload,
+  });
+  assert.equal(accepted.status, 202);
 });

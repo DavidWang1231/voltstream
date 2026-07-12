@@ -25,6 +25,7 @@ The development setup runs as one command while preserving a production-style bo
 - Lets an operator acknowledge alerts and persists who confirmed them and when.
 - Uses a real MQTT 3.1.1 publish/subscribe path with QoS 1 and automatic client reconnection.
 - Starts a localhost-only Aedes broker by default or connects to an external broker through `MQTT_URL`.
+- Optionally requires MQTT username/password authentication without exposing credentials in diagnostics.
 
 ## Quick start
 
@@ -123,6 +124,8 @@ PORT=8080 DEVICE_COUNT=100 SAMPLE_INTERVAL_MS=500 npm start
 | `MQTT_PORT` | `1883` | embedded broker TCP port |
 | `MQTT_URL` | unset | external broker URL; disables embedded broker |
 | `MQTT_TOPIC_PREFIX` | `voltstream/v1` | versioned topic root |
+| `MQTT_USERNAME` | unset | MQTT username; must be paired with `MQTT_PASSWORD` |
+| `MQTT_PASSWORD` | unset | MQTT password; keep it in an ignored `.env` file |
 
 See [MQTT integration and telemetry schema](docs/mqtt.md) for the topic contract, external-device command, payload validation, and hardware path.
 
@@ -153,9 +156,11 @@ The tests cover fault classification, fault expiry and recovery, bounded history
 - [x] Add MQTT ingestion with device identity, QoS 1, validation, and automatic reconnection
 - [x] Measure p50/p95/p99 end-to-end MQTT latency
 - [x] Add alert acknowledgements and an operator-facing System Diagnostics panel
+- [x] Add optional MQTT username/password authentication
 - [ ] Migrate the storage adapter to TimescaleDB
 - [x] Run a reproducible high-load MQTT benchmark and publish measured results
-- [ ] Separate benchmark publishers and backend across processes/hosts and add TLS
+- [ ] Add MQTT TLS and per-device topic authorization
+- [ ] Separate benchmark publishers and backend across processes/hosts
 - [ ] Train anomaly models against normal-only windows and compare against rules
 - [ ] Connect an ESP32 plus current/temperature sensors
 - [x] Deploy a public interactive portfolio demo

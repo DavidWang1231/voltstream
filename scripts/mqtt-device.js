@@ -4,6 +4,7 @@ import { MotorFleetSimulator } from '../src/simulator.js';
 const options = parseArgs(process.argv.slice(2));
 const publisher = await new MqttFleetPublisher({
   url: options.url, topicPrefix: options.topicPrefix, clientId: `edge-${options.id}`,
+  username: options.username, password: options.password,
 }).start();
 const simulator = new MotorFleetSimulator({ count: 1 });
 
@@ -36,6 +37,8 @@ function parseArgs(args) {
     id: values.get('id') || 'external-motor-001',
     url: values.get('url') || 'mqtt://127.0.0.1:1883',
     topicPrefix: values.get('topic-prefix') || 'voltstream/v1',
+    username: values.get('username') || process.env.MQTT_USERNAME || null,
+    password: values.get('password') || process.env.MQTT_PASSWORD || null,
     intervalMs,
   };
 }

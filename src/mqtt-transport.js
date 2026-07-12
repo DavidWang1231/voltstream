@@ -1,4 +1,5 @@
 import { createServer } from 'node:net';
+import { timingSafeEqual } from 'node:crypto';
 import { Aedes } from 'aedes';
 import { connectAsync } from 'mqtt';
 import { detectFaults } from './detector.js';
@@ -6,16 +7,28 @@ import { detectFaults } from './detector.js';
 export const DEFAULT_TOPIC_PREFIX = 'voltstream/v1';
 
 export class EmbeddedMqttBroker {
-  constructor({ host = '127.0.0.1', port = 1883 } = {}) {
+  constructor({ host = '127.0.0.1', port = 1883, username = null, password = null } = {}) {
+    validateCredentials(username, password);
     this.host = host;
     this.port = port;
+    this.username = username;
+    this.password = password;
+    this.authRequired = Boolean(username);
     this.broker = null;
     this.server = null;
     this.messagesReceived = 0;
   }
 
   async start() {
-    this.broker = await Aedes.createBroker();
+    this.broker = await Aedes.createBroker(this.authRequired ? {
+      authenticate: (_client, username, password, done) => {
+        const valid = safeEqual(username, this.username) && safeEqual(password, this.password);
+        if (valid) return done(null, true);
+        const error = new Error('Bad username or password');
+        error.returnCode = 4;
+        return done(error, false);
+      },
+    } : {});
     this.server = createServer(this.broker.handle);
     this.broker.on('publish', (packet, client) => {
       if (client && packet.topic.includes('/telemetry')) this.messagesReceived += 1;
@@ -41,6 +54,7 @@ export class EmbeddedMqttBroker {
       embedded: true,
       connectedClients: this.broker?.connectedClients ?? 0,
       messagesReceived: this.messagesReceived,
+      authRequired: this.authRequired,
       host: this.host,
       port: this.port,
     };
@@ -55,11 +69,17 @@ export class EmbeddedMqttBroker {
 }
 
 export class MqttTelemetrySubscriber {
-  constructor({ url, topicPrefix = DEFAULT_TOPIC_PREFIX, onSample, clientId = 'voltstream-backend' }) {
+  constructor({
+    url, topicPrefix = DEFAULT_TOPIC_PREFIX, onSample, clientId = 'voltstream-backend',
+    username = null, password = null,
+  }) {
+    validateCredentials(username, password);
     this.url = url;
     this.topicPrefix = topicPrefix;
     this.onSample = onSample;
     this.clientId = clientId;
+    this.username = username;
+    this.password = password;
     this.client = null;
     this.received = 0;
     this.rejected = 0;
@@ -69,6 +89,7 @@ export class MqttTelemetrySubscriber {
   async start() {
     this.client = await connectAsync(this.url, {
       clientId: this.clientId, clean: true, reconnectPeriod: 1000, protocolVersion: 4,
+      ...connectionCredentials(this.username, this.password),
     });
     await this.client.subscribeAsync(`${this.topicPrefix}/devices/+/telemetry`, { qos: 1 });
     this.client.on('message', (topic, payload) => this.handleMessage(topic, payload));
@@ -94,6 +115,7 @@ export class MqttTelemetrySubscriber {
     return {
       connected: Boolean(this.client?.connected), received: this.received,
       rejected: this.rejected, lastMessageAt: this.lastMessageAt,
+      authenticated: Boolean(this.username || credentialsInUrl(this.url)),
       subscription: `${this.topicPrefix}/devices/+/telemetry`,
     };
   }
@@ -104,10 +126,16 @@ export class MqttTelemetrySubscriber {
 }
 
 export class MqttFleetPublisher {
-  constructor({ url, topicPrefix = DEFAULT_TOPIC_PREFIX, clientId = 'voltstream-simulator' }) {
+  constructor({
+    url, topicPrefix = DEFAULT_TOPIC_PREFIX, clientId = 'voltstream-simulator',
+    username = null, password = null,
+  }) {
+    validateCredentials(username, password);
     this.url = url;
     this.topicPrefix = topicPrefix;
     this.clientId = clientId;
+    this.username = username;
+    this.password = password;
     this.client = null;
     this.published = 0;
   }
@@ -115,6 +143,7 @@ export class MqttFleetPublisher {
   async start() {
     this.client = await connectAsync(this.url, {
       clientId: this.clientId, clean: true, reconnectPeriod: 1000, protocolVersion: 4,
+      ...connectionCredentials(this.username, this.password),
     });
     return this;
   }
@@ -129,12 +158,40 @@ export class MqttFleetPublisher {
   }
 
   stats() {
-    return { connected: Boolean(this.client?.connected), published: this.published };
+    return {
+      connected: Boolean(this.client?.connected), published: this.published,
+      authenticated: Boolean(this.username || credentialsInUrl(this.url)),
+    };
   }
 
   async stop() {
     if (this.client) await this.client.endAsync(true);
   }
+}
+
+function validateCredentials(username, password) {
+  if (Boolean(username) !== Boolean(password)) {
+    throw new Error('MQTT username and password must be configured together');
+  }
+}
+
+function connectionCredentials(username, password) {
+  return username ? { username, password } : {};
+}
+
+function credentialsInUrl(value) {
+  try {
+    return Boolean(new URL(value).username);
+  } catch {
+    return false;
+  }
+}
+
+function safeEqual(actual, expected) {
+  if (actual === undefined || actual === null || expected === undefined || expected === null) return false;
+  const actualBuffer = Buffer.isBuffer(actual) ? actual : Buffer.from(String(actual));
+  const expectedBuffer = Buffer.from(String(expected));
+  return actualBuffer.length === expectedBuffer.length && timingSafeEqual(actualBuffer, expectedBuffer);
 }
 
 export function normalizeTelemetry(raw) {

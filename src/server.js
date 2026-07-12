@@ -20,6 +20,8 @@ const config = {
   mqttHost: process.env.MQTT_HOST || '127.0.0.1',
   mqttPort: Number(process.env.MQTT_PORT) || 1883,
   mqttUrl: process.env.MQTT_URL || null,
+  mqttUsername: process.env.MQTT_USERNAME || null,
+  mqttPassword: process.env.MQTT_PASSWORD || null,
   topicPrefix: process.env.MQTT_TOPIC_PREFIX || DEFAULT_TOPIC_PREFIX,
 };
 
@@ -39,25 +41,33 @@ async function main() {
   if (config.transportMode === 'mqtt') {
     const useEmbeddedBroker = !config.mqttUrl;
     if (useEmbeddedBroker) {
-      broker = await new EmbeddedMqttBroker({ host: config.mqttHost, port: config.mqttPort }).start();
+      broker = await new EmbeddedMqttBroker({
+        host: config.mqttHost, port: config.mqttPort,
+        username: config.mqttUsername, password: config.mqttPassword,
+      }).start();
       mqttUrl = broker.url;
     } else {
       mqttUrl = config.mqttUrl;
     }
     subscriber = await new MqttTelemetrySubscriber({
       url: mqttUrl, topicPrefix: config.topicPrefix,
+      username: config.mqttUsername, password: config.mqttPassword,
       onSample: (sample, endToEndLatencyMs) => {
         store.addSample(sample);
         metrics.recordBatch(1, Math.max(0, endToEndLatencyMs));
       },
     }).start();
-    publisher = await new MqttFleetPublisher({ url: mqttUrl, topicPrefix: config.topicPrefix }).start();
+    publisher = await new MqttFleetPublisher({
+      url: mqttUrl, topicPrefix: config.topicPrefix,
+      username: config.mqttUsername, password: config.mqttPassword,
+    }).start();
   }
 
   const getSystemStats = () => ({
     transportMode: config.transportMode,
     mqtt: config.transportMode === 'mqtt' ? {
       url: safeBrokerUrl(mqttUrl), topicPrefix: config.topicPrefix,
+      authentication: { enabled: mqttAuthenticationEnabled(mqttUrl, config.mqttUsername) },
       broker: broker?.stats() ?? { embedded: false },
       subscriber: subscriber?.stats(), publisher: publisher?.stats(),
     } : null,
@@ -106,6 +116,9 @@ async function main() {
   console.log(`VoltStream running at http://localhost:${config.port}`);
   console.log(`Simulating ${config.deviceCount} motors every ${config.intervalMs} ms`);
   console.log(`Transport: ${config.transportMode}${mqttUrl ? ` (${safeBrokerUrl(mqttUrl)})` : ''}`);
+  if (config.transportMode === 'mqtt') {
+    console.log(`MQTT authentication: ${mqttAuthenticationEnabled(mqttUrl, config.mqttUsername) ? 'username/password enabled' : 'disabled (local development)'}`);
+  }
   console.log(`Persisting snapshots to ${config.dbPath} every ${config.persistIntervalMs} ms`);
 
   let shuttingDown = false;
@@ -131,6 +144,15 @@ function safeBrokerUrl(value) {
   url.username = '';
   url.password = '';
   return url.toString().replace(/\/$/, '');
+}
+
+function mqttAuthenticationEnabled(value, configuredUsername) {
+  if (configuredUsername) return true;
+  try {
+    return Boolean(new URL(value).username);
+  } catch {
+    return false;
+  }
 }
 
 main().catch((error) => {

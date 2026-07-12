@@ -13,6 +13,7 @@ import { MotorFleetSimulator } from './simulator.js';
 const config = {
   port: Number(process.env.PORT) || 3000,
   deviceCount: Math.max(1, Math.min(Number(process.env.DEVICE_COUNT) || 50, 1000)),
+  simulatorEnabled: process.env.SIMULATOR_ENABLED !== 'false',
   intervalMs: Math.max(250, Number(process.env.SAMPLE_INTERVAL_MS) || 1000),
   dbPath: process.env.DB_PATH || 'data/voltstream.db',
   persistIntervalMs: Math.max(1000, Number(process.env.PERSIST_INTERVAL_MS) || 5000),
@@ -69,11 +70,13 @@ async function main() {
         metrics.recordBatch(1, Math.max(0, endToEndLatencyMs));
       },
     }).start();
-    publisher = await new MqttFleetPublisher({
-      url: mqttUrl, topicPrefix: config.topicPrefix,
-      username: config.mqttUsername, password: config.mqttPassword,
-      ca: mqttTls.ca, servername: config.mqttTlsServername,
-    }).start();
+    if (config.simulatorEnabled) {
+      publisher = await new MqttFleetPublisher({
+        url: mqttUrl, topicPrefix: config.topicPrefix,
+        username: config.mqttUsername, password: config.mqttPassword,
+        ca: mqttTls.ca, servername: config.mqttTlsServername,
+      }).start();
+    }
   }
 
   const getSystemStats = () => ({
@@ -83,9 +86,11 @@ async function main() {
       authentication: { enabled: mqttAuthenticationEnabled(mqttUrl, config.mqttUsername) },
       encryption: { tls: mqttUrl?.startsWith('mqtts:') ?? false },
       broker: broker?.stats() ?? { embedded: false },
-      subscriber: subscriber?.stats(), publisher: publisher?.stats(),
+      subscriber: subscriber?.stats(),
+      publisher: publisher?.stats() ?? { connected: null, published: 0, external: true },
     } : null,
     api: { writeProtectionEnabled: Boolean(config.apiToken) },
+    simulation: { enabled: config.simulatorEnabled },
   });
 
   let tickRunning = false;
@@ -93,14 +98,16 @@ async function main() {
     if (tickRunning) return;
     tickRunning = true;
     try {
-      const samples = simulator.sampleAll();
-      if (config.transportMode === 'mqtt') {
-        await publisher.publishBatch(samples);
-        await waitForImmediate();
-      } else {
-        const startedAt = performance.now();
-        samples.forEach((sample) => store.addSample(sample));
-        metrics.recordBatch(samples.length, performance.now() - startedAt);
+      if (config.simulatorEnabled) {
+        const samples = simulator.sampleAll();
+        if (config.transportMode === 'mqtt') {
+          await publisher.publishBatch(samples);
+          await waitForImmediate();
+        } else {
+          const startedAt = performance.now();
+          samples.forEach((sample) => store.addSample(sample));
+          metrics.recordBatch(samples.length, performance.now() - startedAt);
+        }
       }
       store.sweepOffline();
       const database = store.stats();
@@ -131,7 +138,9 @@ async function main() {
   });
 
   console.log(`VoltStream running at http://localhost:${config.port}`);
-  console.log(`Simulating ${config.deviceCount} motors every ${config.intervalMs} ms`);
+  console.log(config.simulatorEnabled
+    ? `Simulating ${config.deviceCount} motors every ${config.intervalMs} ms`
+    : 'Built-in simulator disabled; waiting for external MQTT publishers');
   console.log(`Transport: ${config.transportMode}${mqttUrl ? ` (${safeBrokerUrl(mqttUrl)})` : ''}`);
   if (config.transportMode === 'mqtt') {
     console.log(`MQTT authentication: ${mqttAuthenticationEnabled(mqttUrl, config.mqttUsername) ? 'username/password enabled' : 'disabled (local development)'}`);

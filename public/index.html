@@ -35,6 +35,28 @@
       <article><span>Pipeline p95</span><strong id="metric-latency">0 ms</strong><small id="metric-throughput">starting up</small></article>
     </section>
 
+    <section class="panel diagnostics-panel" aria-labelledby="diagnostics-title">
+      <div class="diagnostics-head">
+        <div><p class="eyebrow">SYSTEM DIAGNOSTICS</p><h2 id="diagnostics-title">Live data pipeline health</h2></div>
+        <span id="diagnostics-status" class="diagnostics-status starting"><i></i>Starting diagnostics</span>
+      </div>
+      <div class="pipeline-flow" aria-label="Telemetry processing pipeline">
+        <div><span>01</span><strong>MQTT broker</strong><small id="diag-broker">Connecting</small></div><b>→</b>
+        <div><span>02</span><strong>Validation</strong><small id="diag-received">0 received</small></div><b>→</b>
+        <div><span>03</span><strong>Fault detection</strong><small id="diag-batches">0 batches</small></div><b>→</b>
+        <div><span>04</span><strong>SQLite WAL</strong><small id="diag-stored">0 rows stored</small></div><b>→</b>
+        <div><span>05</span><strong>Live dashboard</strong><small id="diag-clients">0 SSE clients</small></div>
+      </div>
+      <div class="diagnostic-grid">
+        <article><span>Processing rate</span><strong id="diag-rate">0 samples/s</strong><small>Validated telemetry per second</small></article>
+        <article><span>Latency p50</span><strong id="diag-p50">0 ms</strong><small>Half of samples are faster</small></article>
+        <article class="primary-diagnostic"><span>Latency p95</span><strong id="diag-p95">0 ms</strong><small>95% finish within this time</small></article>
+        <article><span>Latency p99</span><strong id="diag-p99">0 ms</strong><small>Near worst-case processing</small></article>
+        <article><span>Unacknowledged</span><strong id="diag-unacknowledged">0 alerts</strong><small>Operator action still needed</small></article>
+        <article><span>Process uptime</span><strong id="diag-uptime">0s</strong><small>Since this backend started</small></article>
+      </div>
+    </section>
+
     <section class="workspace">
       <article class="panel fleet-panel">
         <div class="panel-head">

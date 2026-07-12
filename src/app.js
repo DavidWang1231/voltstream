@@ -23,6 +23,21 @@ export function createApp({ store, simulator, hub, metrics = null, getSystemStat
         const database = typeof store.stats === 'function' ? store.stats() : {};
         return json(response, 200, metrics?.snapshot({ streamClients: hub.size, ...database, ...getSystemStats() }) ?? database);
       }
+      const acknowledgementMatch = url.pathname.match(/^\/api\/alerts\/([^/]+)\/acknowledgement$/);
+      if (request.method === 'PATCH' && acknowledgementMatch) {
+        const body = await readJson(request);
+        const acknowledgedBy = typeof body.acknowledgedBy === 'string'
+          ? body.acknowledgedBy.trim() : 'dashboard operator';
+        if (!acknowledgedBy || acknowledgedBy.length > 80) {
+          return json(response, 400, { error: 'acknowledgedBy must be between 1 and 80 characters' });
+        }
+        const alert = store.acknowledgeAlert(
+          decodeURIComponent(acknowledgementMatch[1]), { acknowledgedBy },
+        );
+        if (!alert) return json(response, 404, { error: 'Alert not found' });
+        hub.publish('alert-acknowledged', { alert });
+        return json(response, 200, { alert });
+      }
       const historyMatch = url.pathname.match(/^\/api\/devices\/([^/]+)\/history$/);
       if (request.method === 'GET' && historyMatch) {
         const deviceId = decodeURIComponent(historyMatch[1]);

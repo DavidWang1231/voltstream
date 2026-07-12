@@ -30,6 +30,7 @@ test('moves telemetry through a real QoS 1 MQTT publish/subscribe path', async (
     assert.ok(latencyMs >= 0);
     assert.equal(subscriber.stats().received, 1);
     assert.equal(publisher.stats().published, 1);
+    await waitFor(() => broker.stats().messagesReceived === 1);
     assert.equal(broker.stats().messagesReceived, 1);
     assert.equal(broker.stats().connectedClients, 2);
   } finally {
@@ -38,6 +39,13 @@ test('moves telemetry through a real QoS 1 MQTT publish/subscribe path', async (
     await broker.stop();
   }
 });
+
+async function waitFor(predicate, timeoutMs = 500) {
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate() && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
 
 test('validates telemetry schema and finite measurements', () => {
   const simulator = new MotorFleetSimulator({ count: 1, random: () => 0.5 });

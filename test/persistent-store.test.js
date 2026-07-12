@@ -16,12 +16,20 @@ test('persists telemetry and alerts across store restarts', (context) => {
 
   const first = new PersistentTelemetryStore({ dbPath, persistIntervalMs: 0 });
   first.addSample(simulator.sampleAll()[0]);
-  assert.deepEqual(first.stats(), { telemetryRows: 1, alertRows: 1 });
+  assert.deepEqual(first.stats(), { telemetryRows: 1, alertRows: 1, unacknowledgedAlerts: 1 });
+  const originalAlert = first.getAlerts()[0];
+  first.acknowledgeAlert(originalAlert.id, {
+    acknowledgedBy: 'test operator', acknowledgedAt: '2026-01-01T01:02:03.000Z',
+  });
   first.close();
 
   const second = new PersistentTelemetryStore({ dbPath, persistIntervalMs: 0 });
   assert.equal(second.getHistory('motor-001').length, 1);
   assert.equal(second.getDevice('motor-001').status, 'critical');
   assert.equal(second.getAlerts()[0].code, 'overcurrent');
+  assert.equal(second.getAlerts()[0].acknowledged, true);
+  assert.equal(second.getAlerts()[0].acknowledgedBy, 'test operator');
+  assert.equal(second.getAlerts()[0].acknowledgedAt, '2026-01-01T01:02:03.000Z');
+  assert.equal(second.stats().unacknowledgedAlerts, 0);
   second.close();
 });

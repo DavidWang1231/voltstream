@@ -26,7 +26,10 @@ export class TelemetryStore {
       const key = `${sample.deviceId}:${item.code}`;
       const duplicate = existing?.alerts?.some((previous) => previous.code === item.code);
       if (!duplicate) {
-        this.alerts.unshift({ ...item, id: `${key}:${sample.timestamp}`, deviceId: sample.deviceId, timestamp: sample.timestamp });
+        this.alerts.unshift({
+          ...item, id: `${key}:${sample.timestamp}`, deviceId: sample.deviceId, timestamp: sample.timestamp,
+          acknowledged: false, acknowledgedAt: null, acknowledgedBy: null,
+        });
       }
     }
     this.alerts = this.alerts.slice(0, 100);
@@ -53,6 +56,7 @@ export class TelemetryStore {
         code: 'device_offline', severity: 'critical', title: 'Device offline',
         detail: `No telemetry received for more than ${(thresholdMs / 1000).toFixed(1)} seconds.`,
         id: `${deviceId}:device_offline:${timestamp}`, deviceId, timestamp,
+        acknowledged: false, acknowledgedAt: null, acknowledgedBy: null,
       };
       this.devices.set(deviceId, { ...device, status: 'offline', alertCount: 1 });
       this.alerts.unshift(item);
@@ -76,5 +80,17 @@ export class TelemetryStore {
 
   getAlerts(limit = 25) {
     return this.alerts.slice(0, limit);
+  }
+
+  acknowledgeAlert(alertId, {
+    acknowledgedBy = 'dashboard operator', acknowledgedAt = new Date().toISOString(),
+  } = {}) {
+    const index = this.alerts.findIndex((item) => item.id === alertId);
+    if (index === -1) return null;
+    if (this.alerts[index].acknowledged) return this.alerts[index];
+    this.alerts[index] = {
+      ...this.alerts[index], acknowledged: true, acknowledgedBy, acknowledgedAt,
+    };
+    return this.alerts[index];
   }
 }

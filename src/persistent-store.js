@@ -52,6 +52,9 @@ export class PersistentTelemetryStore extends TelemetryStore {
       );
       CREATE INDEX IF NOT EXISTS idx_alerts_time ON alerts(timestamp DESC);
     `);
+    const alertColumns = new Set(this.db.prepare('PRAGMA table_info(alerts)').all().map((row) => row.name));
+    if (!alertColumns.has('acknowledged_at')) this.db.exec('ALTER TABLE alerts ADD COLUMN acknowledged_at TEXT');
+    if (!alertColumns.has('acknowledged_by')) this.db.exec('ALTER TABLE alerts ADD COLUMN acknowledged_by TEXT');
   }
 
   prepareStatements() {
@@ -67,6 +70,11 @@ export class PersistentTelemetryStore extends TelemetryStore {
       INSERT OR IGNORE INTO alerts
         (id, device_id, code, severity, title, detail, timestamp)
       VALUES (?, ?, ?, ?, ?, ?, ?)
+    `);
+    this.updateAlertAcknowledgement = this.db.prepare(`
+      UPDATE alerts
+      SET acknowledged = 1, acknowledged_at = ?, acknowledged_by = ?
+      WHERE id = ?
     `);
   }
 
@@ -104,6 +112,13 @@ export class PersistentTelemetryStore extends TelemetryStore {
     }
   }
 
+  acknowledgeAlert(alertId, acknowledgement = {}) {
+    const alert = super.acknowledgeAlert(alertId, acknowledgement);
+    if (!alert) return null;
+    this.updateAlertAcknowledgement.run(alert.acknowledgedAt, alert.acknowledgedBy, alert.id);
+    return alert;
+  }
+
   prune(now = Date.now()) {
     const cutoff = new Date(now - this.retentionHours * 60 * 60 * 1000).toISOString();
     this.db.prepare('DELETE FROM telemetry WHERE timestamp < ?').run(cutoff);
@@ -132,13 +147,21 @@ export class PersistentTelemetryStore extends TelemetryStore {
         id: row.id, deviceId: row.device_id, code: row.code, severity: row.severity,
         title: row.title, detail: row.detail, timestamp: row.timestamp,
         acknowledged: Boolean(row.acknowledged),
+        acknowledgedAt: row.acknowledged_at, acknowledgedBy: row.acknowledged_by,
       }));
   }
 
   stats() {
     const row = this.db.prepare('SELECT COUNT(*) AS telemetry_count FROM telemetry').get();
-    const alerts = this.db.prepare('SELECT COUNT(*) AS alert_count FROM alerts').get();
-    return { telemetryRows: Number(row.telemetry_count), alertRows: Number(alerts.alert_count) };
+    const alerts = this.db.prepare(`
+      SELECT COUNT(*) AS alert_count,
+        SUM(CASE WHEN acknowledged = 0 THEN 1 ELSE 0 END) AS unacknowledged_count
+      FROM alerts
+    `).get();
+    return {
+      telemetryRows: Number(row.telemetry_count), alertRows: Number(alerts.alert_count),
+      unacknowledgedAlerts: Number(alerts.unacknowledged_count ?? 0),
+    };
   }
 
   close() {

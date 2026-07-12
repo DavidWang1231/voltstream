@@ -21,6 +21,8 @@ The development setup runs as one command while preserving a production-style bo
 - Persists downsampled telemetry and alerts in SQLite using WAL mode and a 24-hour retention policy.
 - Detects missing telemetry as an offline device condition.
 - Reports live throughput and p50/p95/p99 processing latency.
+- Makes the full pipeline visible in a System Diagnostics panel with transport, storage, SSE, and uptime health.
+- Lets an operator acknowledge alerts and persists who confirmed them and when.
 - Uses a real MQTT 3.1.1 publish/subscribe path with QoS 1 and automatic client reconnection.
 - Starts a localhost-only Aedes broker by default or connects to an external broker through `MQTT_URL`.
 
@@ -89,6 +91,7 @@ The model is educational and synthetic; it is not suitable for protecting real m
 | `GET` | `/api/devices/:id/history?limit=60` | Recent readings for one motor |
 | `GET` | `/api/alerts?limit=25` | Recent alert transitions |
 | `GET` | `/api/metrics` | Throughput, latency, clients, and database row counts |
+| `PATCH` | `/api/alerts/:id/acknowledgement` | Acknowledge an alert with operator metadata |
 | `GET` | `/api/events` | Live SSE telemetry stream |
 | `POST` | `/api/faults` | Inject a supported controlled fault |
 | `DELETE` | `/api/faults/:id` | Stop an injected fault immediately |
@@ -149,7 +152,8 @@ The tests cover fault classification, fault expiry and recovery, bounded history
 - [x] Detect device disconnects and expose pipeline performance metrics
 - [x] Add MQTT ingestion with device identity, QoS 1, validation, and automatic reconnection
 - [x] Measure p50/p95/p99 end-to-end MQTT latency
-- [ ] Add alert acknowledgements and migrate the storage adapter to TimescaleDB
+- [x] Add alert acknowledgements and an operator-facing System Diagnostics panel
+- [ ] Migrate the storage adapter to TimescaleDB
 - [x] Run a reproducible high-load MQTT benchmark and publish measured results
 - [ ] Separate benchmark publishers and backend across processes/hosts and add TLS
 - [ ] Train anomaly models against normal-only windows and compare against rules

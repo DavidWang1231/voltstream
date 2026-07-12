@@ -1,5 +1,5 @@
 const state = { devices: new Map(), selected: 'motor-001', history: [], alerts: [], metrics: null, search: '' };
-const elements = Object.fromEntries(['connection-dot','connection-label','mqtt-dot','mqtt-label','last-update','metric-total','metric-healthy','metric-warning','metric-critical','metric-offline','metric-load','metric-latency','metric-throughput','device-rows','detail-title','detail-status','phase-grid','trend-chart','search','fault-type','inject-fault','stop-fault','fault-feedback','alerts'].map((id) => [id, document.getElementById(id)]));
+const elements = Object.fromEntries(['connection-dot','connection-label','mqtt-dot','mqtt-label','last-update','metric-total','metric-healthy','metric-warning','metric-critical','metric-offline','metric-load','metric-latency','metric-throughput','diagnostics-status','diag-broker','diag-received','diag-batches','diag-stored','diag-clients','diag-rate','diag-p50','diag-p95','diag-p99','diag-unacknowledged','diag-uptime','device-rows','detail-title','detail-status','phase-grid','trend-chart','search','fault-type','inject-fault','stop-fault','fault-feedback','alerts'].map((id) => [id, document.getElementById(id)]));
 
 async function bootstrap() {
   const [fleet, alerts, metrics] = await Promise.all([getJson('/api/devices'), getJson('/api/alerts'), getJson('/api/metrics')]);
@@ -25,6 +25,12 @@ function connectStream() {
       state.history = state.history.slice(-60);
     }
     render();
+  });
+  stream.addEventListener('alert-acknowledged', (event) => {
+    const { alert } = JSON.parse(event.data);
+    applyAlertUpdate(alert);
+    renderAlerts();
+    renderDiagnostics();
   });
 }
 
@@ -56,6 +62,7 @@ function render() {
     elements['mqtt-label'].textContent = mqttConnected
       ? `MQTT connected · ${subscriber.received} received`
       : state.metrics.transportMode === 'direct' ? 'Direct transport' : 'MQTT reconnecting';
+    renderDiagnostics();
   }
   if (devices[0]) elements['last-update'].textContent = new Date(devices[0].timestamp).toLocaleTimeString();
   renderRows(devices);
@@ -110,8 +117,39 @@ function line(ctx, values, color, min, max, width, height, pad) {
 }
 
 function renderAlerts() {
-  if (!state.alerts.length) return;
-  elements.alerts.innerHTML = state.alerts.slice(0, 9).map((item) => `<article class="alert ${item.severity}"><strong>${item.deviceId} · ${item.title}</strong><p>${item.detail}</p><time>${new Date(item.timestamp).toLocaleTimeString()}</time></article>`).join('');
+  if (!state.alerts.length) {
+    elements.alerts.innerHTML = '<p class="empty">No alerts. Fleet is operating normally.</p>';
+    return;
+  }
+  elements.alerts.innerHTML = state.alerts.slice(0, 9).map((item) => `<article class="alert ${escapeHtml(item.severity)} ${item.acknowledged ? 'acknowledged' : ''}">
+    <div class="alert-title"><strong>${escapeHtml(item.deviceId)} · ${escapeHtml(item.title)}</strong><span>${item.acknowledged ? 'Acknowledged' : 'Action needed'}</span></div>
+    <p>${escapeHtml(item.detail)}</p>
+    <div class="alert-footer"><time>${new Date(item.timestamp).toLocaleTimeString()}</time>${item.acknowledged
+      ? `<small>Confirmed by ${escapeHtml(item.acknowledgedBy ?? 'operator')} · ${new Date(item.acknowledgedAt).toLocaleTimeString()}</small>`
+      : `<button class="ack-button" data-ack-id="${escapeHtml(item.id)}">Acknowledge</button>`}</div>
+  </article>`).join('');
+}
+
+function renderDiagnostics() {
+  const metrics = state.metrics;
+  if (!metrics) return;
+  const subscriber = metrics.mqtt?.subscriber;
+  const publisher = metrics.mqtt?.publisher;
+  const mqttHealthy = metrics.transportMode === 'direct' || (subscriber?.connected && publisher?.connected);
+  elements['diagnostics-status'].className = `diagnostics-status ${mqttHealthy ? 'healthy' : 'degraded'}`;
+  elements['diagnostics-status'].innerHTML = `<i></i>${mqttHealthy ? 'All pipeline stages operational' : 'Transport connection degraded'}`;
+  elements['diag-broker'].textContent = metrics.transportMode === 'direct'
+    ? 'Direct mode' : mqttHealthy ? `Connected · ${metrics.mqtt?.url ?? 'broker'}` : 'Reconnecting';
+  elements['diag-received'].textContent = `${subscriber?.received ?? metrics.samplesProcessed ?? 0} received`;
+  elements['diag-batches'].textContent = `${metrics.batchesProcessed ?? 0} batches checked`;
+  elements['diag-stored'].textContent = `${metrics.telemetryRows ?? 0} rows stored`;
+  elements['diag-clients'].textContent = `${metrics.streamClients ?? 0} SSE client${metrics.streamClients === 1 ? '' : 's'}`;
+  elements['diag-rate'].textContent = `${metrics.sampleRate ?? 0} samples/s`;
+  elements['diag-p50'].textContent = `${metrics.batchLatencyMs?.p50 ?? 0} ms`;
+  elements['diag-p95'].textContent = `${metrics.batchLatencyMs?.p95 ?? 0} ms`;
+  elements['diag-p99'].textContent = `${metrics.batchLatencyMs?.p99 ?? 0} ms`;
+  elements['diag-unacknowledged'].textContent = `${metrics.unacknowledgedAlerts ?? 0} alerts`;
+  elements['diag-uptime'].textContent = formatDuration(metrics.uptimeSeconds ?? 0);
 }
 
 function setConnection(connected) {
@@ -143,6 +181,24 @@ async function stopFault() {
   } catch (error) { elements['fault-feedback'].textContent = error.message; }
 }
 
+async function acknowledgeAlert(alertId, button) {
+  button.disabled = true;
+  button.textContent = 'Saving…';
+  try {
+    const { alert } = await getJson(`/api/alerts/${encodeURIComponent(alertId)}/acknowledgement`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ acknowledgedBy: 'dashboard operator' }),
+    });
+    applyAlertUpdate(alert);
+    renderAlerts();
+    renderDiagnostics();
+  } catch (error) {
+    button.disabled = false;
+    button.textContent = 'Retry acknowledge';
+    elements['fault-feedback'].textContent = error.message;
+  }
+}
+
 async function getJson(url, options) {
   const response = await fetch(url, options);
   const body = await response.json();
@@ -151,9 +207,29 @@ async function getJson(url, options) {
 }
 
 function severity(status) { return { healthy: 0, warning: 1, critical: 2, offline: 3 }[status] ?? 0; }
+function formatDuration(seconds) {
+  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+  return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
+}
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' })[character]);
+}
+function applyAlertUpdate(alert) {
+  const index = state.alerts.findIndex((item) => item.id === alert.id);
+  const transitioned = index !== -1 && !state.alerts[index].acknowledged && alert.acknowledged;
+  if (index !== -1) state.alerts[index] = alert;
+  if (transitioned && state.metrics) {
+    state.metrics.unacknowledgedAlerts = Math.max(0, (state.metrics.unacknowledgedAlerts ?? 1) - 1);
+  }
+}
 elements['device-rows'].addEventListener('click', (event) => { const row = event.target.closest('tr[data-id]'); if (row) selectDevice(row.dataset.id); });
 elements.search.addEventListener('input', (event) => { state.search = event.target.value.trim().toLowerCase(); renderRows([...state.devices.values()]); });
 elements['inject-fault'].addEventListener('click', injectFault);
 elements['stop-fault'].addEventListener('click', stopFault);
+elements.alerts.addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-ack-id]');
+  if (button) acknowledgeAlert(button.dataset.ackId, button);
+});
 window.addEventListener('resize', drawChart);
 bootstrap().catch((error) => { setConnection(false); elements['connection-label'].textContent = error.message; });

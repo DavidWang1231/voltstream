@@ -13,7 +13,10 @@ async function fixture() {
   const server = createServer(createApp({ store, simulator, hub: new EventHub() }));
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
-  return { base: `http://127.0.0.1:${address.port}`, close: () => new Promise((resolve) => server.close(resolve)) };
+  return {
+    base: `http://127.0.0.1:${address.port}`, store, simulator,
+    close: () => new Promise((resolve) => server.close(resolve)),
+  };
 }
 
 test('lists devices and returns bounded history', async (context) => {
@@ -54,4 +57,26 @@ test('serves the dashboard and health endpoint', async (context) => {
   assert.match(dashboard, /VoltStream/);
   const health = await fetch(`${app.base}/healthz`).then((response) => response.json());
   assert.equal(health.status, 'ok');
+});
+
+test('acknowledges an alert through the API', async (context) => {
+  const app = await fixture(); context.after(app.close);
+  app.simulator.injectFault('motor-001', 'overcurrent');
+  app.store.addSample(app.simulator.sampleAll()[0]);
+  const [alert] = app.store.getAlerts();
+
+  const response = await fetch(`${app.base}/api/alerts/${encodeURIComponent(alert.id)}/acknowledgement`, {
+    method: 'PATCH', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ acknowledgedBy: 'David' }),
+  });
+  assert.equal(response.status, 200);
+  const acknowledged = (await response.json()).alert;
+  assert.equal(acknowledged.acknowledged, true);
+  assert.equal(acknowledged.acknowledgedBy, 'David');
+  assert.match(acknowledged.acknowledgedAt, /^\d{4}-\d{2}-\d{2}T/);
+
+  const missing = await fetch(`${app.base}/api/alerts/missing/acknowledgement`, {
+    method: 'PATCH', headers: { 'content-type': 'application/json' }, body: '{}',
+  });
+  assert.equal(missing.status, 404);
 });

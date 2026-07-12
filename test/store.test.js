@@ -32,3 +32,16 @@ test('marks stale devices offline once and recovers on new telemetry', () => {
   store.addSample(reading('2026-01-01T00:00:06.000Z'));
   assert.equal(store.getDevice('motor-001').status, 'healthy');
 });
+
+test('acknowledges an alert and preserves operator metadata', () => {
+  const store = new TelemetryStore();
+  store.addSample(reading('2026-01-01T00:00:00Z', [{ code: 'hot', severity: 'warning', title: 'Hot', detail: 'Hot' }]));
+  const alert = store.getAlerts()[0];
+  const updated = store.acknowledgeAlert(alert.id, {
+    acknowledgedBy: 'David', acknowledgedAt: '2026-01-01T00:05:00Z',
+  });
+  assert.equal(updated.acknowledged, true);
+  assert.equal(updated.acknowledgedBy, 'David');
+  assert.equal(updated.acknowledgedAt, '2026-01-01T00:05:00Z');
+  assert.equal(store.acknowledgeAlert('missing'), null);
+});

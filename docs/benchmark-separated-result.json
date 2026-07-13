@@ -1,0 +1,29 @@
+{
+  "benchmark": "VoltStream separated-process MQTT benchmark",
+  "generatedAt": "2026-07-12T23:31:11.757Z",
+  "environment": "Two Node.js processes on one development machine using the loopback network",
+  "config": {
+    "devices": 500,
+    "publishers": 4,
+    "batchSize": 50,
+    "durationSeconds": 5,
+    "broker": "mqtts://127.0.0.1:8883",
+    "tls": true,
+    "qos": 1
+  },
+  "result": {
+    "sent": 41200,
+    "processed": 41200,
+    "deliveryPercent": 100,
+    "publishRateMessagesPerSecond": 8140.05,
+    "backendReportedSampleRate": 8001.83,
+    "backendLatencyMs": {
+      "p50": 49,
+      "p95": 54,
+      "p99": 75
+    },
+    "persistedTelemetryRowsDelta": 500,
+    "mqttTls": true,
+    "mqttAuthenticated": true
+  }
+}

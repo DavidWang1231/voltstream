@@ -57,7 +57,8 @@ function render() {
     elements['metric-throughput'].textContent = `${state.metrics.sampleRate ?? 0} samples/s · ${state.metrics.telemetryRows ?? 0} stored`;
     const subscriber = state.metrics.mqtt?.subscriber;
     const publisher = state.metrics.mqtt?.publisher;
-    const mqttConnected = state.metrics.transportMode === 'mqtt' && subscriber?.connected && publisher?.connected;
+    const publisherReady = publisher?.external || publisher?.connected;
+    const mqttConnected = state.metrics.transportMode === 'mqtt' && subscriber?.connected && publisherReady;
     elements['mqtt-dot'].className = `dot ${mqttConnected ? 'live' : 'offline'}`;
     elements['mqtt-label'].textContent = mqttConnected
       ? `MQTT ${state.metrics.mqtt?.encryption?.tls ? 'TLS secured' : state.metrics.mqtt?.authentication?.enabled ? 'authenticated' : 'connected'} · ${subscriber.received} received`

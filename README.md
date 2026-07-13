@@ -4,7 +4,7 @@ VoltStream is a real-time monitoring and fault-injection lab for a fleet of 600 
 
 The development setup runs as one command while preserving a production-style boundary between devices and the backend: simulated edge devices publish QoS 1 MQTT telemetry, an independent subscriber validates and processes it, SQLite persists downsampled history, and Server-Sent Events update the operations dashboard.
 
-[Try the public interactive demo](https://voltstream-davidwang.wangjiacheng1231.chatgpt.site) · [Read the benchmark](docs/benchmark.md) · [MQTT integration guide](docs/mqtt.md)
+[Try the public interactive demo](https://voltstream-davidwang.wangjiacheng1231.chatgpt.site) · [Read the benchmark](docs/benchmark.md) · [Separated-process benchmark](docs/distributed-benchmark.md) · [MQTT integration guide](docs/mqtt.md)
 
 > The public site is a browser-side portfolio demo. The repository contains the full MQTT broker, telemetry subscriber, SQLite pipeline, API, dashboard, benchmarks, and tests.
 
@@ -119,6 +119,7 @@ PORT=8080 DEVICE_COUNT=100 SAMPLE_INTERVAL_MS=500 npm start
 | --- | ---: | ---: |
 | `PORT` | `3000` | valid TCP port |
 | `DEVICE_COUNT` | `50` | 1–1000 |
+| `SIMULATOR_ENABLED` | `true` | set `false` when external publishers generate all telemetry |
 | `SAMPLE_INTERVAL_MS` | `1000` | minimum 250 ms |
 | `DB_PATH` | `data/voltstream.db` | writable SQLite path |
 | `PERSIST_INTERVAL_MS` | `5000` | minimum 1000 ms in the server |
@@ -146,6 +147,8 @@ The included full-pipeline benchmark exercises QoS 1 publishers, the embedded br
 npm run benchmark -- --devices 1000 --publishers 8 --batch-size 100 --duration 5
 ```
 
+For a more realistic process boundary, start the backend with `SIMULATOR_ENABLED=false` and run `npm run benchmark:publisher` in another terminal. See the [separated-process benchmark guide](docs/distributed-benchmark.md).
+
 On an Apple M5 development machine, two 1,000-device runs processed more than **82,500 messages/second** with **100% observed delivery** and **36–37 ms p95 end-to-end latency**. These are short, single-process local measurements rather than production capacity claims. See the [methodology, repeated results, machine specification, and limitations](docs/benchmark.md).
 
 ## Quality checks
@@ -170,7 +173,8 @@ The tests cover fault classification, fault expiry and recovery, bounded history
 - [ ] Migrate the storage adapter to TimescaleDB
 - [x] Run a reproducible high-load MQTT benchmark and publish measured results
 - [ ] Add per-device MQTT topic authorization
-- [ ] Separate benchmark publishers and backend across processes/hosts
+- [x] Separate benchmark publishers and backend across processes with a TLS metrics report
+- [ ] Repeat the separated benchmark across two physical hosts
 - [ ] Train anomaly models against normal-only windows and compare against rules
 - [ ] Connect an ESP32 plus current/temperature sensors
 - [x] Deploy a public interactive portfolio demo

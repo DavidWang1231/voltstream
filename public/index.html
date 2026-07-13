@@ -74,7 +74,7 @@
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Device</th><th>Status</th><th>Current</th><th>Temp.</th><th>Vibration</th><th>Power</th></tr></thead>
+            <thead><tr><th>Device</th><th>Status</th><th>Avg. current</th><th>Temp.</th><th>Vibration</th><th>Power</th></tr></thead>
             <tbody id="device-rows"></tbody>
           </table>
         </div>
@@ -85,7 +85,20 @@
           <div><p class="eyebrow">SELECTED DEVICE</p><h2 id="detail-title">motor-001</h2></div>
           <span id="detail-status" class="status healthy">Healthy</span>
         </div>
-        <canvas id="trend-chart" width="720" height="260" aria-label="Current and temperature history"></canvas>
+        <section class="trend-card" aria-labelledby="trend-title">
+          <div class="trend-head">
+            <div><p class="eyebrow">LAST 60 READINGS</p><h3 id="trend-title">Current &amp; temperature trend</h3></div>
+            <div class="trend-readouts" aria-label="Latest chart values">
+              <article class="current-readout"><span><i></i>Average current</span><strong id="chart-current">—</strong><small>Mean of phases A, B and C</small></article>
+              <article class="temperature-readout"><span><i></i>Temperature</span><strong id="chart-temperature">—</strong><small>Motor winding estimate</small></article>
+            </div>
+          </div>
+          <div class="chart-shell">
+            <canvas id="trend-chart" width="720" height="260" aria-label="Average three-phase current and temperature history"></canvas>
+            <div id="chart-tooltip" class="chart-tooltip" hidden></div>
+          </div>
+          <div class="chart-caption"><span>Left axis: average current (A)</span><span>Right axis: temperature (°C)</span></div>
+        </section>
         <div class="phase-grid" id="phase-grid"></div>
         <div class="fault-control">
           <div><p class="eyebrow">FAULT LAB</p><h3>Inject a controlled fault</h3></div>

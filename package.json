@@ -1,6 +1,6 @@
 {
   "name": "voltstream",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "private": true,
   "description": "Real-time three-phase motor telemetry and fault detection platform",
   "type": "module",

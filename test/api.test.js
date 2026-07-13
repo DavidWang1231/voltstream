@@ -55,6 +55,8 @@ test('serves the dashboard and health endpoint', async (context) => {
   const app = await fixture(); context.after(app.close);
   const dashboard = await fetch(app.base).then((response) => response.text());
   assert.match(dashboard, /VoltStream/);
+  assert.match(dashboard, /Average current/);
+  assert.match(dashboard, /Left axis: average current/);
   const health = await fetch(`${app.base}/healthz`).then((response) => response.json());
   assert.equal(health.status, 'ok');
 });

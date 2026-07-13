@@ -1,5 +1,5 @@
-const state = { devices: new Map(), selected: 'motor-001', history: [], alerts: [], metrics: null, search: '' };
-const elements = Object.fromEntries(['connection-dot','connection-label','mqtt-dot','mqtt-label','last-update','metric-total','metric-healthy','metric-warning','metric-critical','metric-offline','metric-load','metric-latency','metric-throughput','diagnostics-status','api-security-status','operator-access','operator-token','save-operator-token','operator-token-status','diag-broker','diag-received','diag-batches','diag-stored','diag-clients','diag-rate','diag-p50','diag-p95','diag-p99','diag-unacknowledged','diag-uptime','device-rows','detail-title','detail-status','phase-grid','trend-chart','search','fault-type','inject-fault','stop-fault','fault-feedback','alerts'].map((id) => [id, document.getElementById(id)]));
+const state = { devices: new Map(), selected: 'motor-001', history: [], alerts: [], metrics: null, search: '', chartHoverIndex: null };
+const elements = Object.fromEntries(['connection-dot','connection-label','mqtt-dot','mqtt-label','last-update','metric-total','metric-healthy','metric-warning','metric-critical','metric-offline','metric-load','metric-latency','metric-throughput','diagnostics-status','api-security-status','operator-access','operator-token','save-operator-token','operator-token-status','diag-broker','diag-received','diag-batches','diag-stored','diag-clients','diag-rate','diag-p50','diag-p95','diag-p99','diag-unacknowledged','diag-uptime','device-rows','detail-title','detail-status','phase-grid','trend-chart','chart-current','chart-temperature','chart-tooltip','search','fault-type','inject-fault','stop-fault','fault-feedback','alerts'].map((id) => [id, document.getElementById(id)]));
 
 async function bootstrap() {
   const [fleet, alerts, metrics] = await Promise.all([getJson('/api/devices'), getJson('/api/alerts'), getJson('/api/metrics')]);
@@ -88,24 +88,51 @@ function renderDetail(device) {
   elements['detail-status'].textContent = device.status;
   elements['detail-status'].className = `status ${device.status}`;
   elements['stop-fault'].disabled = !device.injectedFault;
-  elements['phase-grid'].innerHTML = ['a','b','c'].map((phase) => `<div><span>Phase ${phase.toUpperCase()}</span><strong>${device.current[phase].toFixed(1)} A</strong><small>${device.voltage[phase].toFixed(1)} V</small></div>`).join('');
+  elements['phase-grid'].innerHTML = ['a','b','c'].map((phase) => `<div><span>Phase ${phase.toUpperCase()}</span><strong>${device.current[phase].toFixed(1)} A</strong><small>Current · ${device.voltage[phase].toFixed(1)} V voltage</small></div>`).join('');
 }
 
 function drawChart() {
   const canvas = elements['trend-chart'];
   const rect = canvas.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
-  canvas.width = Math.max(300, rect.width * dpr); canvas.height = 190 * dpr;
+  canvas.width = Math.max(300, rect.width * dpr); canvas.height = 230 * dpr;
   const ctx = canvas.getContext('2d'); ctx.scale(dpr, dpr);
-  const width = canvas.width / dpr, height = 190, pad = { l: 36, r: 12, t: 18, b: 24 };
-  ctx.clearRect(0, 0, width, height); ctx.font = '10px system-ui'; ctx.fillStyle = '#7b857f';
-  ctx.fillText('CURRENT (A)', pad.l, 11); ctx.fillText('TEMP. (°C)', width - 78, 11);
-  ctx.strokeStyle = '#e7ece8'; ctx.lineWidth = 1;
-  for (let i = 0; i < 4; i++) { const y = pad.t + i * (height-pad.t-pad.b)/3; ctx.beginPath(); ctx.moveTo(pad.l,y); ctx.lineTo(width-pad.r,y); ctx.stroke(); }
-  if (state.history.length < 2) return;
+  const width = canvas.width / dpr, height = 230, pad = { l: 48, r: 48, t: 18, b: 32 };
+  ctx.clearRect(0, 0, width, height);
+  if (!state.history.length) return;
   const averageCurrent = (item) => (item.current.a + item.current.b + item.current.c) / 3;
-  line(ctx, state.history.map(averageCurrent), '#236646', 0, 40, width, height, pad);
-  line(ctx, state.history.map((item) => item.temperature), '#c37b21', 30, 110, width, height, pad);
+  const currentValues = state.history.map(averageCurrent);
+  const temperatureValues = state.history.map((item) => item.temperature);
+  const currentMax = Math.max(20, Math.ceil(Math.max(...currentValues) / 5) * 5);
+  const temperatureMin = Math.max(0, Math.floor((Math.min(...temperatureValues) - 5) / 10) * 10);
+  const temperatureMax = Math.max(temperatureMin + 20, Math.ceil((Math.max(...temperatureValues) + 5) / 10) * 10);
+  const latest = state.history.at(-1);
+  elements['chart-current'].textContent = `${averageCurrent(latest).toFixed(1)} A`;
+  elements['chart-temperature'].textContent = `${latest.temperature.toFixed(1)} °C`;
+  canvas.setAttribute('aria-label', `Average current ${averageCurrent(latest).toFixed(1)} amps and temperature ${latest.temperature.toFixed(1)} degrees Celsius over the last ${state.history.length} readings`);
+
+  drawAxes(ctx, { width, height, pad, currentMax, temperatureMin, temperatureMax });
+  if (state.history.length < 2) return;
+  line(ctx, currentValues, '#236646', 0, currentMax, width, height, pad);
+  line(ctx, temperatureValues, '#c57920', temperatureMin, temperatureMax, width, height, pad);
+  drawPoint(ctx, currentValues.at(-1), currentValues.length - 1, currentValues.length, '#236646', 0, currentMax, width, height, pad);
+  drawPoint(ctx, temperatureValues.at(-1), temperatureValues.length - 1, temperatureValues.length, '#c57920', temperatureMin, temperatureMax, width, height, pad);
+  if (state.chartHoverIndex !== null) drawChartHover(ctx, { width, height, pad, currentValues, temperatureValues, currentMax, temperatureMin, temperatureMax });
+}
+
+function drawAxes(ctx, { width, height, pad, currentMax, temperatureMin, temperatureMax }) {
+  ctx.font = '10px system-ui'; ctx.textBaseline = 'middle'; ctx.lineWidth = 1;
+  for (let index = 0; index < 5; index++) {
+    const ratio = index / 4;
+    const y = pad.t + ratio * (height - pad.t - pad.b);
+    ctx.strokeStyle = '#e1e7e3'; ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(width - pad.r, y); ctx.stroke();
+    ctx.fillStyle = '#236646'; ctx.textAlign = 'right'; ctx.fillText(`${Math.round(currentMax * (1 - ratio))} A`, pad.l - 8, y);
+    ctx.fillStyle = '#a45f14'; ctx.textAlign = 'left'; ctx.fillText(`${Math.round(temperatureMax - ratio * (temperatureMax - temperatureMin))}°`, width - pad.r + 8, y);
+  }
+  const first = state.history[0], last = state.history.at(-1);
+  ctx.fillStyle = '#7b857f'; ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'left'; ctx.fillText(formatChartTime(first.timestamp), pad.l, height - 8);
+  ctx.textAlign = 'right'; ctx.fillText(formatChartTime(last.timestamp), width - pad.r, height - 8);
 }
 
 function line(ctx, values, color, min, max, width, height, pad) {
@@ -115,6 +142,53 @@ function line(ctx, values, color, min, max, width, height, pad) {
     const y = pad.t + (1 - Math.max(0, Math.min(1, (value-min)/(max-min)))) * (height-pad.t-pad.b);
     index ? ctx.lineTo(x,y) : ctx.moveTo(x,y);
   }); ctx.stroke();
+}
+
+function drawPoint(ctx, value, index, count, color, min, max, width, height, pad) {
+  const { x, y } = chartPoint(value, index, count, min, max, width, height, pad);
+  ctx.beginPath(); ctx.fillStyle = '#fff'; ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+}
+
+function drawChartHover(ctx, { width, height, pad, currentValues, temperatureValues, currentMax, temperatureMin, temperatureMax }) {
+  const index = Math.max(0, Math.min(state.history.length - 1, state.chartHoverIndex));
+  const currentPoint = chartPoint(currentValues[index], index, currentValues.length, 0, currentMax, width, height, pad);
+  const temperaturePoint = chartPoint(temperatureValues[index], index, temperatureValues.length, temperatureMin, temperatureMax, width, height, pad);
+  ctx.strokeStyle = '#7f8d85'; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(currentPoint.x, pad.t); ctx.lineTo(currentPoint.x, height - pad.b); ctx.stroke(); ctx.setLineDash([]);
+  drawPoint(ctx, currentValues[index], index, currentValues.length, '#236646', 0, currentMax, width, height, pad);
+  drawPoint(ctx, temperatureValues[index], index, temperatureValues.length, '#c57920', temperatureMin, temperatureMax, width, height, pad);
+}
+
+function chartPoint(value, index, count, min, max, width, height, pad) {
+  return {
+    x: pad.l + index / Math.max(count - 1, 1) * (width - pad.l - pad.r),
+    y: pad.t + (1 - Math.max(0, Math.min(1, (value - min) / (max - min)))) * (height - pad.t - pad.b),
+  };
+}
+
+function updateChartHover(event) {
+  if (!state.history.length) return;
+  const rect = elements['trend-chart'].getBoundingClientRect();
+  const pad = { l: 48, r: 48 };
+  const x = Math.max(pad.l, Math.min(rect.width - pad.r, event.clientX - rect.left));
+  state.chartHoverIndex = Math.round((x - pad.l) / Math.max(1, rect.width - pad.l - pad.r) * (state.history.length - 1));
+  const item = state.history[state.chartHoverIndex];
+  const current = (item.current.a + item.current.b + item.current.c) / 3;
+  const tooltip = elements['chart-tooltip'];
+  tooltip.innerHTML = `<strong>${formatChartTime(item.timestamp)}</strong><span>Average current: ${current.toFixed(1)} A</span><span>Temperature: ${item.temperature.toFixed(1)} °C</span>`;
+  tooltip.hidden = false;
+  tooltip.style.left = `${x}px`;
+  tooltip.style.top = `${Math.max(70, event.clientY - rect.top)}px`;
+  drawChart();
+}
+
+function clearChartHover() {
+  state.chartHoverIndex = null;
+  elements['chart-tooltip'].hidden = true;
+  drawChart();
+}
+
+function formatChartTime(timestamp) {
+  return new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
 function renderAlerts() {
@@ -281,5 +355,7 @@ elements.alerts.addEventListener('click', (event) => {
   const button = event.target.closest('button[data-ack-id]');
   if (button) acknowledgeAlert(button.dataset.ackId, button);
 });
+elements['trend-chart'].addEventListener('pointermove', updateChartHover);
+elements['trend-chart'].addEventListener('pointerleave', clearChartHover);
 window.addEventListener('resize', drawChart);
 bootstrap().catch((error) => { setConnection(false); elements['connection-label'].textContent = error.message; });
